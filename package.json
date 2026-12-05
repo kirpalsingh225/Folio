@@ -1,0 +1,22 @@
+{
+  "name": "folio-ui-tests",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DOM and API integration tests; the product UI needs no Node build step.",
+  "scripts": {
+    "test": "node --test tests/ui.test.cjs tests/device.test.cjs",
+    "check": "node --check folio/static/app.js && node --check folio/static/device-chat.js && node --check folio/browser/protocol.mjs && node --check folio/browser/worker.mjs",
+    "build:device": "node scripts/build_device.mjs",
+    "test:device": "node --test tests/device.test.cjs"
+  },
+  "devDependencies": {
+    "dompurify": "3.5.1",
+    "esbuild": "0.28.2",
+    "jsdom": "26.0.0",
+    "marked": "18.4.0",
+    "prettier": "3.4.2"
+  },
+  "dependencies": {
+    "@mlc-ai/web-llm": "0.2.89"
+  }
+}

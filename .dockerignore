@@ -1,0 +1,9 @@
+.git
+.venv
+.env
+.data
+node_modules
+assets
+deck
+tests
+eval-results

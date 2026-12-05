@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Bring your holdings together and explore them with a tool-using portfolio assistant."
+    />
+    <title>Folio · Your portfolio, in perspective</title>
+    <link rel="icon" href="/static/favicon.svg" />
+    <link rel="stylesheet" href="/static/style.css" />
+    <script src="/static/vendor/marked.umd.js" defer></script>
+    <script src="/static/vendor/purify.min.js" defer></script>
+    <script src="/static/icons.js" defer></script>
+    <script src="/static/markdown.js" defer></script>
+    <script src="/static/device-chat.js" defer></script>
+    <script src="/static/app.js" defer></script>
+  </head>
+  <body>
+    <div id="boot-screen" class="boot-screen" role="status">
+      <span class="brand-mark">f<span>•</span></span>
+      <span>Opening your workspace…</span>
+    </div>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <div id="auth-screen" class="auth-screen">
+      <div class="auth-story">
+        <a class="brand" href="/"
+          ><span class="brand-mark">f<span>•</span></span
+          >Folio</a
+        >
+        <div>
+          <div class="eyebrow">A LITTLE MORE PERSPECTIVE</div>
+          <h1>Your investments.<br />A clearer picture.</h1>
+          <p>
+            Bring your holdings together. Ask better questions.<br />Stay connected to what matters.
+          </p>
+          <div class="story-card">
+            <span data-folio-mark aria-hidden="true"></span>
+            <div>
+              “How concentrated is my portfolio?”<small
+                >A conversation that starts with your data.</small
+              >
+            </div>
+          </div>
+        </div>
+        <small>Built for understanding. You stay in control.</small>
+      </div>
+      <div class="auth-panel">
+        <div class="auth-box">
+          <div class="eyebrow">WELCOME TO FOLIO</div>
+          <h2>A fresh view of your portfolio.</h2>
+          <p class="muted">Start with a sample, or sign in to your own space.</p>
+          <button id="demo-button" class="button primary wide">Explore a sample portfolio</button>
+          <div class="divider">or use your account</div>
+          <button id="google-signin" class="button google-signin wide" hidden type="button">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24">
+              <path
+                fill="#4285F4"
+                d="M21.6 12.23c0-.71-.06-1.39-.18-2.05H12v3.88h5.38a4.6 4.6 0 0 1-2 3.02v2.51h3.24c1.9-1.75 2.98-4.33 2.98-7.36Z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 22c2.7 0 4.96-.9 6.62-2.41l-3.24-2.51c-.9.6-2.05.96-3.38.96-2.6 0-4.8-1.76-5.59-4.12H3.07v2.59A10 10 0 0 0 12 22Z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M6.41 13.92A6 6 0 0 1 6.1 12c0-.67.11-1.32.31-1.92V7.49H3.07A10 10 0 0 0 2 12c0 1.61.38 3.14 1.07 4.51l3.34-2.59Z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 5.96c1.47 0 2.79.51 3.83 1.51l2.87-2.87A9.6 9.6 0 0 0 12 2a10 10 0 0 0-8.93 5.49l3.34 2.59C7.2 7.72 9.4 5.96 12 5.96Z"
+              />
+            </svg>
+            Continue with Google
+          </button>
+          <p id="google-signin-note" class="small muted" hidden></p>
+          <form id="auth-form">
+            <label
+              >Email<input
+                id="email"
+                type="email"
+                autocomplete="email"
+                required
+                maxlength="200"
+                placeholder="you@example.com" /></label
+            ><label
+              >Password<input
+                id="password"
+                type="password"
+                autocomplete="current-password"
+                required
+                minlength="10"
+                maxlength="128"
+                placeholder="At least 10 characters" /></label
+            ><button id="auth-submit" class="button dark wide" type="submit">Sign in</button>
+          </form>
+          <p id="auth-error" class="error" role="alert"></p>
+          <button id="auth-toggle" class="text-button">New here? Create an account</button>
+          <p class="small muted auth-foot">
+            Sample data needs no broker account. AI chat uses the model configured by the server
+            owner.
+          </p>
+        </div>
+      </div>
+    </div>
+    <div id="app-shell" class="shell" hidden>
+      <aside class="sidebar">
+        <a class="brand" href="#overview"
+          ><span class="brand-mark">f<span>•</span></span
+          >Folio</a
+        >
+        <div class="workspace-label">YOUR WORKSPACE</div>
+        <nav aria-label="Main navigation">
+          <a href="#overview" data-page="overview"><span>◫</span>Overview</a
+          ><a href="#chat" data-page="chat"
+            ><span data-folio-mark aria-hidden="true"></span>Ask Folio
+            <span class="nav-tag">AI</span></a
+          ><a href="#alerts" data-page="alerts"><span>♧</span>Alerts</a
+          ><a href="#activity" data-page="activity"><span>◷</span>Activity</a
+          ><a href="#connections" data-page="connections"><span>⌘</span>Connections</a>
+        </nav>
+        <div class="sidebar-note">
+          <span class="brand-accent" aria-hidden="true"></span
+          ><strong>Make sense of the bigger picture.</strong>
+          <p>Ask about allocation, explore a scenario, or research a holding.</p>
+          <button
+            class="text-button"
+            data-prompt="Help me understand my portfolio and its main concentrations."
+          >
+            Start a conversation
+          </button>
+        </div>
+        <div class="account">
+          <div class="avatar" id="avatar">P</div>
+          <div>
+            <strong id="account-name">Your account</strong
+            ><small id="account-detail">Personal workspace</small>
+          </div>
+          <button id="logout" class="icon-button" aria-label="Sign out" title="Sign out">⏻</button>
+        </div>
+      </aside>
+      <main id="main-content" tabindex="-1">
+        <header class="topbar">
+          <div>
+            <span>Workspace</span><span class="slash">/</span
+            ><strong id="page-name">Overview</strong>
+          </div>
+          <div class="top-actions">
+            <span class="snapshot-pill">Snapshot-based insights</span
+            ><button id="import-top" class="button compact">＋ Import holdings</button>
+          </div>
+        </header>
+        <section id="page-overview" class="page">
+          <div class="page-heading">
+            <div>
+              <div class="eyebrow">YOUR PORTFOLIO, IN PERSPECTIVE</div>
+              <h1>Your portfolio, at a glance.</h1>
+              <p class="muted">Your holdings, allocation, and the context behind them.</p>
+            </div>
+            <button
+              class="button dark"
+              data-prompt="Give me an overview of my portfolio and explain its main concentrations."
+            >
+              Ask Folio
+            </button>
+          </div>
+          <section
+            id="portfolio-onboarding"
+            class="portfolio-onboarding"
+            aria-label="Set up your portfolio"
+            hidden
+          ></section>
+          <div id="portfolio-content">
+            <div id="data-notice" class="notice"></div>
+            <div class="stats-grid" id="stats"></div>
+            <section
+              id="portfolio-lens"
+              class="portfolio-lens"
+              aria-label="Portfolio perspective"
+            ></section>
+            <div class="overview-grid">
+              <section class="card holdings-card">
+                <div class="card-heading">
+                  <div>
+                    <h2>Your holdings</h2>
+                    <p class="muted small" id="holdings-subtitle">One view across your sources.</p>
+                  </div>
+                  <div class="holdings-controls">
+                    <label class="search-label"
+                      ><span class="sr-only">Search holdings</span
+                      ><input id="holdings-search" type="search" placeholder="Search holdings"
+                    /></label>
+                    <label class="sort-label"
+                      ><span class="sr-only">Sort holdings</span
+                      ><select id="holdings-sort">
+                        <option value="value">Largest value</option>
+                        <option value="symbol">Name A–Z</option>
+                        <option value="return">Highest return %</option>
+                      </select></label
+                    >
+                  </div>
+                </div>
+                <div class="table-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Instrument</th>
+                        <th>Quantity</th>
+                        <th>Value</th>
+                        <th>Return</th>
+                        <th>Weight</th>
+                      </tr>
+                    </thead>
+                    <tbody id="holdings-body"></tbody>
+                  </table>
+                </div>
+                <div class="card-foot">
+                  <span id="holdings-count"></span
+                  ><span>Select a holding to explore with Folio ↗</span>
+                </div>
+              </section>
+              <div class="right-stack">
+                <section class="card allocation-card">
+                  <div class="card-heading"><h2>Where you’re invested</h2></div>
+                  <div
+                    id="allocation-chart"
+                    class="allocation-chart"
+                    aria-label="Sector allocation"
+                  ></div>
+                  <div id="allocation-legend"></div>
+                </section>
+                <section class="insight-card">
+                  <div class="eyebrow">A QUESTION WORTH ASKING</div>
+                  <h3>How much depends on your biggest holdings?</h3>
+                  <p>Explore concentration and what a change in one position could mean.</p>
+                  <button
+                    class="button"
+                    data-prompt="Analyze my portfolio concentration and show what a 10% drop in my largest holding would mean."
+                  >
+                    Explore with Folio
+                  </button>
+                </section>
+              </div>
+            </div>
+            <div class="section-heading">
+              <h2>A conversation can bring clarity.</h2>
+              <span class="muted small">Start wherever you are curious.</span>
+            </div>
+            <div class="prompt-grid">
+              <button data-prompt="Explain my sector allocation and any concentration risks.">
+                <span>◫</span><strong>See the bigger picture</strong
+                ><small>Understand allocation and concentration.</small></button
+              ><button
+                data-prompt="Find recent news about my two largest holdings. Include sources and say what you could not verify."
+              >
+                <span>◎</span><strong>Connect the dots</strong
+                ><small>Research what’s happening around your holdings.</small></button
+              ><button
+                data-prompt="What information is missing from my portfolio, and what should I import to improve the analysis?"
+              >
+                <span data-folio-mark aria-hidden="true"></span><strong>Go a little deeper</strong
+                ><small>Find the gaps behind the numbers.</small>
+              </button>
+            </div>
+          </div>
+        </section>
+        <section id="page-chat" class="page chat-page" hidden>
+          <div class="chat-workspace">
+            <div class="chat-top">
+              <div class="chat-identity">
+                <span data-folio-mark aria-hidden="true"></span><strong>Ask Folio</strong>
+              </div>
+              <span id="model-label" class="small muted"></span>
+              <div class="chat-header-actions">
+                <label class="chat-mode-label" for="chat-mode"
+                  ><span class="sr-only">AI mode</span>
+                  <select id="chat-mode" aria-label="AI mode">
+                    <option value="standard">Standard</option>
+                    <option value="device">On-device</option>
+                  </select>
+                </label>
+                <button
+                  id="open-history"
+                  class="button compact"
+                  aria-haspopup="dialog"
+                  aria-controls="history-dialog"
+                >
+                  History</button
+                ><button id="new-chat" class="button compact">New chat</button>
+              </div>
+            </div>
+            <details
+              id="device-panel"
+              class="device-panel"
+              aria-label="On-device AI settings"
+              hidden
+              open
+            >
+              <summary id="device-summary">Set up on-device AI</summary>
+              <div class="device-intro">
+                <strong>AI on your device</strong
+                ><span class="small muted">Experimental · No hosted AI fallback</span>
+              </div>
+              <p class="small muted">
+                Generation and summaries use your GPU. Chat history and connected tools still use
+                Folio’s servers. Telegram uses Standard mode.
+              </p>
+              <div class="device-controls">
+                <label for="device-model" class="sr-only">On-device model</label
+                ><select id="device-model" aria-label="On-device model"></select>
+                <button id="device-enable" class="button compact" type="button">
+                  Enable on this device
+                </button>
+                <button id="device-unload" class="button compact" type="button" hidden>
+                  Unload
+                </button>
+                <button id="device-clear" class="button compact" type="button">
+                  Remove cached model
+                </button>
+              </div>
+              <p id="device-size" class="small muted"></p>
+              <progress
+                id="device-progress"
+                max="1"
+                value="0"
+                aria-label="Model loading progress"
+                hidden
+              ></progress>
+              <p id="device-status" class="small" role="status" aria-live="polite">
+                Choose a model, then enable it. Model files are fetched automatically and cached in
+                this browser.
+              </p>
+            </details>
+            <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
+            <div class="composer-wrap">
+              <div class="chat-status-row">
+                <button id="jump-latest" class="button compact" type="button" hidden>
+                  Latest messages
+                </button>
+              </div>
+              <form id="chat-form" class="composer">
+                <label class="sr-only" for="chat-input">Message Folio</label
+                ><textarea
+                  id="chat-input"
+                  rows="2"
+                  maxlength="6000"
+                  placeholder="Ask anything about your portfolio…"
+                  required
+                ></textarea>
+                <div class="composer-bottom">
+                  <div class="composer-context">
+                    <span id="chat-idle">Grounded in your connected data</span
+                    ><span
+                      id="chat-status"
+                      class="chat-status"
+                      role="status"
+                      aria-live="polite"
+                      aria-atomic="true"
+                    ></span>
+                  </div>
+                  <button
+                    id="send-button"
+                    class="send-button"
+                    type="submit"
+                    aria-label="Send message"
+                  >
+                    Send</button
+                  ><button id="stop-button" class="button compact" type="button" hidden>
+                    Stop
+                  </button>
+                </div>
+              </form>
+              <p class="small muted center">
+                Folio can make mistakes. Verify important facts. Portfolio information, not
+                investment advice.
+              </p>
+            </div>
+          </div>
+        </section>
+        <section id="page-alerts" class="page" hidden>
+          <div class="page-heading">
+            <div>
+              <div class="eyebrow">KEEP AN EYE ON WHAT MATTERS</div>
+              <h1>Your alerts</h1>
+              <p class="muted">You review every alert before it becomes active.</p>
+            </div>
+          </div>
+          <div class="notice">
+            Alerts are checked when connected broker holdings refresh—not from a continuous live
+            feed. Automatic checks require configured sync and a running server. Sample and imported
+            prices never trigger alerts.
+          </div>
+          <div class="card padded">
+            <h2>Create a price alert</h2>
+            <form id="alert-form" class="inline-form">
+              <label
+                >Symbol<input
+                  id="alert-symbol"
+                  placeholder="INFY"
+                  required
+                  maxlength="32"
+                  pattern="[A-Za-z0-9&amp;_.-]+" /></label
+              ><label
+                >Exchange<select id="alert-exchange">
+                  <option>NSE</option>
+                  <option>BSE</option>
+                </select></label
+              ><label
+                >When price is<select id="alert-condition">
+                  <option value="above">Above</option>
+                  <option value="below">Below</option>
+                </select></label
+              ><label
+                >Target price (₹)<input
+                  id="alert-price"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  required /></label
+              ><button class="button dark">Review alert</button>
+            </form>
+          </div>
+          <div id="alerts-list" class="list-stack"></div>
+        </section>
+        <section id="page-activity" class="page" hidden>
+          <div class="page-heading">
+            <div>
+              <div class="eyebrow">LESS OF A BLACK BOX</div>
+              <h1>The work behind the answer.</h1>
+              <p class="muted">See completed tools, timings, and interrupted requests.</p>
+            </div>
+            <button id="refresh-activity" class="button">Refresh activity</button>
+          </div>
+          <div id="activity-list" class="list-stack"></div>
+        </section>
+        <section id="page-connections" class="page" hidden>
+          <div class="page-heading">
+            <div>
+              <div class="eyebrow">BRING YOUR WORLD TOGETHER</div>
+              <h1>A more connected portfolio.</h1>
+              <p class="muted">Start with a file. Connect more when you’re ready.</p>
+            </div>
+          </div>
+          <div class="connections-grid" id="connections-list"></div>
+          <div class="section-heading"><h2>Portfolio sources</h2></div>
+          <div id="sources-list" class="list-stack"></div>
+          <div class="section-heading"><h2>Telegram delivery history</h2></div>
+          <div id="deliveries-list" class="list-stack"></div>
+        </section>
+      </main>
+    </div>
+    <dialog id="history-dialog" aria-labelledby="history-title">
+      <div class="dialog-heading">
+        <div>
+          <h2 id="history-title">Your conversations</h2>
+          <p class="small muted">Pick up where you left off.</p>
+        </div>
+        <button id="close-history" class="icon-button" aria-label="Close conversation history">
+          ×
+        </button>
+      </div>
+      <label class="sr-only" for="history-search">Search conversations</label
+      ><input
+        id="history-search"
+        type="search"
+        placeholder="Search conversations"
+        autocomplete="off"
+      />
+      <div id="conversation-list"></div>
+      <p id="history-empty" class="small muted" hidden>
+        No conversations yet. Start a new chat with Folio.
+      </p>
+    </dialog>
+    <dialog id="import-dialog" aria-labelledby="import-title">
+      <div class="dialog-heading">
+        <h2 id="import-title">Import your holdings</h2>
+        <button id="close-import" class="icon-button" aria-label="Close import">×</button>
+      </div>
+      <p class="muted">
+        Upload a holdings CSV exported from your broker, or use our template. Import each broker
+        separately.
+      </p>
+      <form id="import-form">
+        <label
+          >Portfolio source name<input
+            id="source-name"
+            placeholder="e.g. Groww personal"
+            maxlength="80"
+            required /></label
+        ><label
+          >Holdings CSV<input
+            id="csv-file"
+            type="file"
+            accept=".csv,text/csv"
+            aria-describedby="import-help import-error"
+            required
+        /></label>
+        <p id="import-help" class="small muted">
+          Required: Symbol, Quantity. Optional: Average Price, Last Price, Exchange, Sector. Missing
+          prices remain unknown. Reusing a source name replaces its previous import.
+        </p>
+        <a href="/static/holdings-template.csv" download>Download CSV template</a>
+        <p id="import-error" class="error" role="alert"></p>
+        <button class="button primary wide" id="import-submit">Import holdings</button>
+      </form>
+    </dialog>
+    <dialog
+      id="confirm-dialog"
+      aria-labelledby="confirm-title"
+      aria-describedby="confirm-description"
+    >
+      <form method="dialog">
+        <div class="dialog-symbol" aria-hidden="true"></div>
+        <h2 id="confirm-title"></h2>
+        <p id="confirm-description" class="muted"></p>
+        <div class="dialog-actions">
+          <button class="button" value="cancel" autofocus>Keep source</button>
+          <button class="button danger" value="confirm">Remove source</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="openalgo-dialog" aria-labelledby="openalgo-title">
+      <div class="dialog-heading">
+        <h2 id="openalgo-title">Connect OpenAlgo</h2>
+        <button
+          id="close-openalgo"
+          type="button"
+          class="icon-button"
+          aria-label="Close OpenAlgo connection"
+        >
+          ×
+        </button>
+      </div>
+      <p class="muted">
+        Connect the OpenAlgo instance where you signed in to your broker, including Groww or
+        Zerodha. Folio reads holdings only.
+      </p>
+      <form id="openalgo-form">
+        <label
+          >Instance address<input
+            id="openalgo-url"
+            type="url"
+            placeholder="https://your-openalgo.example"
+            required
+            autocomplete="url"
+            maxlength="1000"
+        /></label>
+        <label
+          >OpenAlgo API key<input
+            id="openalgo-key"
+            type="password"
+            required
+            autocomplete="off"
+            minlength="8"
+            maxlength="512"
+        /></label>
+        <p class="small muted">
+          Use a public HTTPS instance. Your key is encrypted and is never shown again. One active
+          broker per instance.
+        </p>
+        <p id="openalgo-error" role="alert" class="error" hidden></p>
+        <button id="save-openalgo" class="button primary wide" type="submit">
+          Connect and import holdings
+        </button>
+      </form>
+    </dialog>
+    <dialog
+      id="telegram-dialog"
+      class="telegram-pairing"
+      aria-labelledby="telegram-title"
+      aria-describedby="telegram-description"
+    >
+      <div class="dialog-heading">
+        <h2 id="telegram-title">Connect Telegram</h2>
+        <button
+          id="close-telegram"
+          class="icon-button"
+          type="button"
+          aria-label="Close Telegram connection"
+        >
+          ×
+        </button>
+      </div>
+      <p id="telegram-description" class="muted">
+        Open Folio’s bot in Telegram and tap Start. We’ll connect your account automatically.
+      </p>
+      <ol id="telegram-steps" class="pairing-steps">
+        <li>Open Telegram using the button below.</li>
+        <li>Tap Start in the bot chat.</li>
+        <li>Return here. We’ll confirm your connection automatically.</li>
+      </ol>
+      <p id="telegram-pair-status" class="pairing-status" role="status" aria-live="polite">
+        Preparing your connection…
+      </p>
+      <p id="telegram-expiry" class="small muted"></p>
+      <div class="pairing-actions">
+        <a
+          id="telegram-open"
+          class="button primary"
+          target="_blank"
+          rel="noopener noreferrer"
+          hidden
+          >Open Telegram</a
+        >
+        <button id="telegram-copy" class="button" type="button" hidden>Copy connection link</button>
+        <button id="telegram-retry" class="button primary" type="button" hidden>Try again</button>
+        <button id="telegram-done" class="button" type="button">Cancel</button>
+      </div>
+      <p id="telegram-privacy" class="small muted">
+        Only the Telegram account you use to tap Start will be linked. You can disconnect anytime.
+      </p>
+    </dialog>
+    <dialog id="setup-dialog" aria-labelledby="setup-title">
+      <div class="dialog-heading">
+        <h2 id="setup-title"></h2>
+        <button
+          id="close-setup"
+          class="icon-button"
+          type="button"
+          aria-label="Close setup instructions"
+        >
+          ×
+        </button>
+      </div>
+      <p id="setup-description" class="muted"></p>
+      <div id="setup-details" class="setup-details"></div>
+      <div id="setup-actions" class="row-actions"></div>
+      <form method="dialog"><button class="button primary wide">Got it</button></form>
+    </dialog>
+    <div id="toast" class="toast" role="status" hidden></div>
+  </body>
+</html>

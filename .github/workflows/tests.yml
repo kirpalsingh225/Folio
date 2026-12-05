@@ -1,0 +1,30 @@
+name: Folio tests
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m pytest -q
+      - run: python -m ruff check folio tests scripts app.py
+      - run: python -m ruff format --check folio tests scripts app.py
+      - run: npm ci --ignore-scripts
+      - run: npm run build:device
+      - run: npm run check
+      - run: npm test
+        env:
+          TEST_PYTHON: python

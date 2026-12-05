@@ -1,103 +1,24 @@
-# Render Deployment
+# Deployment and persistence
 
-This app can run on one free Render Web Service for a prototype:
+The supported zero-cost setup is running Folio locally. Use one Uvicorn worker so its conversation locks and background worker have one owner. Supabase PostgreSQL is supported for durable hosted storage; local SQLite remains available for offline development.
 
-- Web Service: FastAPI webhook/API plus inline background tasks
+The previous hackathon Render deployment used Supabase and ARQ. That architecture has been replaced; deploying this version is not a drop-in migration of its database or environment. Existing production data is not changed by these local edits.
 
-For a higher-volume production setup, switch `QUEUE_MODE=arq` and add a paid
-Background Worker running `arq worker.WorkerSettings`.
+## Optional Docker run
 
-## 1. Push Code To GitHub
-
-Make sure `.env` and `secrets.md` are not committed.
-
-## 2. Redis
-
-Redis is optional when `QUEUE_MODE=inline`.
-
-If you later use the ARQ worker mode, use Upstash Redis and copy the TCP/TLS URL:
-
-```env
-REDIS_URL=rediss://default:<password>@<host>:6379
+```sh
+docker build -t folio .
+docker run --rm -p 8000:8000 --env-file .env -v folio-data:/app/.data folio
 ```
 
-Do not use the Upstash REST URL for ARQ.
+The named volume must be writable by the container user. Open http://127.0.0.1:8000. On a public host, terminate TLS, set APP_ENV=production and APP_BASE_URL to the exact HTTPS origin, and persist .data including its encryption key. Never bake .env into an image.
 
-## 3. Create Render Web Service
+## Render caveat
 
-In Render:
+For SQLite, a disposable free filesystem cannot safely preserve accounts, broker tokens, or conversation data across service replacement. With Supabase, configure SUPABASE_DATABASE_URL and the original ENCRYPTION_KEY as host secrets so database state and credential decryption survive replacement. Do not present an ephemeral Render instance as durable storage. Persistent hosting may cost money; no deployment or paid resource is created automatically.
 
-```text
-New → Web Service → connect GitHub repo → select this repo
-```
+render.yaml is a reference for a disposable sample-only deployment. Choose storage before using real holdings. An ephemeral reset also resets session and signing state. Keep optional integrations disabled on public disposable demos.
 
-Use:
+## Scheduled refresh
 
-```text
-Build command: pip install -r requirements.txt
-Start command: uvicorn app:app --host 0.0.0.0 --port $PORT
-```
-
-## 4. Add Environment Variables
-
-Add these to the web service:
-
-```env
-APP_ENV=production
-QUEUE_MODE=inline
-APP_BASE_URL=https://<render-api-url>
-API_SECRET=<strong-random-secret>
-TOKEN_ENCRYPTION_KEY=<fernet-key>
-SUPABASE_URL=<supabase-url>
-SUPABASE_SERVICE_ROLE_KEY=<supabase-service-role-key>
-WHATSAPP_VERIFY_TOKEN=<your-verify-token>
-WHATSAPP_APP_SECRET=<meta-app-secret>
-WHATSAPP_ACCESS_TOKEN=<meta-system-user-token>
-WHATSAPP_PHONE_NUMBER_ID=<real-or-test-phone-number-id>
-WHATSAPP_API_VERSION=v25.0
-BROKER_PROVIDER=zerodha
-ZERODHA_API_KEY=<kite-api-key>
-ZERODHA_API_SECRET=<kite-api-secret>
-ZERODHA_REDIRECT_URL=https://<render-api-url>/auth/zerodha/callback
-LLM_PROVIDER=openrouter
-OPENROUTER_API_KEY=<openrouter-key>
-OPENROUTER_MODEL=openai/gpt-oss-120b:free
-OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
-TAVILY_API_KEY=<tavily-key>
-MAX_RAW_MESSAGES=10
-SUMMARY_TRIGGER_MESSAGES=18
-```
-
-Only add `REDIS_URL=<upstash-rediss-url>` if you are using `QUEUE_MODE=arq`.
-
-Generate Fernet key:
-
-```bash
-python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-```
-
-## 5. Update Dashboards
-
-Meta WhatsApp webhook:
-
-```text
-https://<render-api-url>/webhooks/whatsapp
-```
-
-Zerodha redirect URL:
-
-```text
-https://<render-api-url>/auth/zerodha/callback
-```
-
-## 6. Verify
-
-```bash
-curl https://<render-api-url>/health
-```
-
-Expected:
-
-```json
-{"status":"ok","app_env":"production"}
-```
+Use SYNC_INTERVAL_SECONDS on an always-running local server. For an external scheduler, call POST /jobs/sync-portfolios with an Authorization Bearer header and a JOB_SECRET of 32+ characters. The old query-string secret and hardcoded GitHub alert cron were removed. A scheduler cannot make an offline local computer continuously available.

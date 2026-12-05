@@ -1,0 +1,7 @@
+.venv
+node_modules
+.data
+assets
+deck
+package-lock.json
+folio/static/vendor/device-worker.mjs

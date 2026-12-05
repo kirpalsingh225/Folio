@@ -1,306 +1,181 @@
-# PortfolioPing
+<div align="center">
 
-## WhatsApp Stock Portfolio Assistant
+# Folio
 
-PortfolioPing is a WhatsApp-based stock portfolio assistant built for the OpenAI x Outskill Hackathon. It lets a user chat with a WhatsApp bot, opt in, connect Zerodha through the official Kite login flow, ask portfolio-related questions, view holdings/positions, manage a watchlist, and create stock price alerts.
+### Your portfolio, in perspective.
 
-The current version is a working MVP/prototype. It is deployed on Render and uses a single web service for the hackathon demo.
+A portfolio workspace with a tool-using AI assistant, connected accounts, and conversations that continue on Telegram.
 
-## Demo Video
+[![Tests](https://github.com/kirpalsingh225/PortfolioPing/actions/workflows/tests.yml/badge.svg)](https://github.com/kirpalsingh225/PortfolioPing/actions/workflows/tests.yml)
+![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
+![WebLLM](https://img.shields.io/badge/WebLLM-On--device_AI-365F50)
 
-[Watch the demo video](https://github.com/kirpalsingh225/PortfolioPing/blob/main/assets/VID_20260528_225547_1.mp4)
+[Quick start](#quick-start) · [Architecture](docs/ARCHITECTURE.md) · [Integrations](docs/INTEGRATIONS.md) · [Demo walkthrough](docs/DEMO.md)
 
-## Demo Flow
+</div>
 
-```text
-User sends: hi
-Bot asks for consent and shares privacy/terms links
-User replies: AGREE
-Bot sends a secure Zerodha connect link
-User connects Zerodha
-User asks: show my portfolio
-User asks: add TCS to watchlist
-User asks: what all stocks are in my watchlist?
-User asks: set alert for INFY above 1600
-User asks: /search latest news about INFY
-Bot answers with source links when web search is needed
+---
+
+## What is Folio?
+
+Folio brings holdings, allocation, research, and portfolio questions into one workspace. Import a CSV or connect a supported broker, then ask questions in plain language. The assistant chooses tools, works with their results, and streams a conversational answer.
+
+Financial calculations run in application code. Changes proposed by the assistant require your confirmation. Research answers link to retrieved sources, and saved conversations retain their history as older exchanges are summarized.
+
+> **Try it without connecting a broker:** open a sample workspace with illustrative holdings. Real AI responses require a configured server model or an explicitly enabled browser model.
+
+## Inside the product
+
+| Capability              | What it does                                                                                                                       |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| **Portfolio workspace** | Combined holdings, source timestamps, allocation, concentration, and returns with explicit handling of missing prices or costs.    |
+| **Agentic chat**        | Natural streamed replies, multi-step tool use, saved conversations, feedback, and execution history.                               |
+| **Web research**        | Parallel searches, page reading, passage retrieval, and numbered source links. No search API key required for the default adapter. |
+| **Connected holdings**  | CSV imports, Zerodha authorization, and per-user OpenAlgo connections.                                                             |
+| **Telegram companion**  | Link through the bot's Start flow, chat about your portfolio, and opt into briefings and alert notifications.                      |
+| **Confirmed actions**   | Review alert and watchlist proposals before applying them in the app.                                                              |
+| **Two inference modes** | Standard server inference or opt-in WebLLM inference on the user's GPU. Browser agent support is experimental.                     |
+| **Persistent accounts** | Supabase PostgreSQL and Google sign-in support, with SQLite and local authentication for isolated development.                     |
+
+### Ask questions that need more than a text response
+
+- “Analyze my portfolio concentration.”
+- “What would a 10% drop in INFY mean for my portfolio?”
+- “Research the latest news about this holding and cite your sources.”
+- “Prepare an alert for INFY above ₹1,600.”
+- “What did we decide earlier about my watchlist?”
+
+The model selects the tools; these examples are not fixed response paths.
+
+## How it works
+
+```mermaid
+flowchart TD
+    Web[Web workspace] --> API[FastAPI · authenticated sessions]
+    Telegram[Telegram bot] --> Inbox[Durable inbox · account pairing]
+    Inbox --> Agent
+    API --> Agent[Agent loop · bounded conversation memory]
+    Agent <--> Server[Standard · OpenRouter or Ollama]
+    Agent <-->|Authenticated WebSocket| Browser[On-device · WebLLM worker]
+    Agent --> Tools[Pydantic-validated · account-scoped tools]
+    Tools --> Portfolio[Portfolio calculations and scenarios]
+    Tools --> Research[Parallel search and page reading]
+    Tools --> Brokers[Zerodha and OpenAlgo]
+    Tools --> Proposals[Pending changes]
+    Proposals --> Approval[User confirmation]
+    API --> DB[(Supabase PostgreSQL or local SQLite)]
+    Portfolio --> DB
+    Approval --> DB
 ```
 
-## What It Does
+### Engineering choices
 
-- Receives and replies to WhatsApp messages using Meta WhatsApp Cloud API.
-- Stores users, chat history, consent state, alerts, and broker connection data in Supabase.
-- Generates Zerodha Kite Connect login links for each WhatsApp user.
-- Stores broker access tokens in encrypted form.
-- Uses LangChain with OpenRouter for chatbot replies.
-- Uses Tavily web search for current public information when needed.
-- Maintains chat context using cleaned backend state, raw recent messages, and summarized conversation memory.
-- Supports portfolio questions, holdings/positions summaries, stock price questions, watchlists, alert creation/cancellation, source-backed web search, and basic profile memory.
-- Supports simple user control commands such as `/connect` for a fresh Zerodha login link, `/watchlist`, `/watch TCS`, `/unwatch TCS`, and `/search` for forced web search.
-- Supports scheduled alert checking through an external cron trigger in the free Render deployment.
-- Provides privacy and terms pages.
-- Supports paper-trade style buy/sell confirmation, but does not place real trades.
+- **A bounded agent loop:** tool steps, output size, execution time, and working context have explicit limits. Failures and interrupted responses remain visible.
+- **Durable conversation memory:** a separate summarizer call compacts older exchanges; recent turns remain available, and original messages are retained for conversation search.
+- **Permissions outside the prompt:** authenticated account identity comes from the server. Tool arguments cannot select another user or confirm a proposed action.
+- **Research with provenance:** the page reader retains extracted documents within a turn and supports focused passages, literal search, and sequential continuation. Citation IDs resolve only to registered sources.
+- **Explicit inference boundaries:** Standard uses the configured server provider. On-device runs generation and summarization in a browser worker, with no automatic cloud fallback.
 
-## Tech Stack
+Folio exposes **12 tools** across portfolio analysis, research, conversation retrieval, watchlists, alerts, and broker refresh. See the [tool definitions](folio/tools.py) and [agent implementation](folio/agent.py).
 
-- Python
-- FastAPI
-- Meta WhatsApp Cloud API
-- Zerodha Kite Connect
-- Supabase Postgres
-- LangChain
-- OpenRouter
-- Tavily
-- Render
-- cron-job.org or external scheduler for periodic alert checks
-- Redis/ARQ support for production worker mode
+## Quick start
 
-## Project Structure
+**Requirements:** Python 3.12+. Node 22+ is needed for JavaScript tests and rebuilding the bundled WebLLM worker, not for normal Python-only startup.
 
-```text
-app.py                  FastAPI app, WhatsApp webhook, legal pages, Zerodha auth routes
-worker.py               ARQ worker jobs for production worker mode
-config.py               Environment-based settings
-schemas.py              Pydantic request/response models
-services/whatsapp.py    WhatsApp message extraction and sending
-services/chatbot.py     Main chatbot orchestration and user flows
-services/llm.py         LangChain/OpenRouter prompts, intent classification, summaries
-services/web_search.py  Tavily search integration for current public information
-services/broker.py      Portfolio and market-data logic
-services/zerodha_auth.py Zerodha login/callback helpers
-services/supabase_db.py Supabase data access
-services/memory.py      Chat history and summarization logic
-db/schema.sql           Supabase database schema
-render.yaml             Render single-service deployment config
-deck/                   Phase 1 pitch deck files
+### Windows
+
+```powershell
+git clone https://github.com/kirpalsingh225/PortfolioPing.git
+cd PortfolioPing
+powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1
 ```
 
-## Environment Variables
+The execution-policy override applies to that PowerShell process. The launcher creates a virtual environment, installs dependencies, and creates `.env` from the example if needed.
 
-Create `.env` locally using `.env.example` as a reference.
-
-Important production variables:
-
-```env
-APP_ENV=production
-QUEUE_MODE=inline
-APP_BASE_URL=https://your-render-service.onrender.com
-
-SUPABASE_URL=...
-SUPABASE_SERVICE_ROLE_KEY=...
-
-WHATSAPP_VERIFY_TOKEN=...
-WHATSAPP_APP_SECRET=...
-WHATSAPP_ACCESS_TOKEN=...
-WHATSAPP_PHONE_NUMBER_ID=...
-WHATSAPP_API_VERSION=v25.0
-
-BROKER_PROVIDER=zerodha
-ZERODHA_API_KEY=...
-ZERODHA_API_SECRET=...
-ZERODHA_REDIRECT_URL=https://your-render-service.onrender.com/auth/zerodha/callback
-
-LLM_PROVIDER=openrouter
-OPENROUTER_API_KEY=...
-OPENROUTER_MODEL=openai/gpt-oss-120b:free
-OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
-TAVILY_API_KEY=...
-
-TOKEN_ENCRYPTION_KEY=...
-API_SECRET=...
-```
-
-Do not commit `.env` or any real secrets.
-
-## Local Setup
+### macOS / Linux
 
 ```bash
+git clone https://github.com/kirpalsingh225/PortfolioPing.git
+cd PortfolioPing
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 cp .env.example .env
+python -m uvicorn app:app --host 127.0.0.1 --port 8000
 ```
 
-Fill in `.env`, then run:
+Open **[localhost:8000](http://127.0.0.1:8000)** and choose **Explore a sample portfolio**, or create a local account. These commands start an isolated SQLite workspace unless hosted storage is configured.
+
+### Enable chat
+
+For Standard mode, configure your ignored `.env`:
+
+```dotenv
+LLM_PROVIDER=openrouter
+OPENROUTER_API_KEY=your-own-key
+OPENROUTER_MODEL=nvidia/nemotron-3.5-lightning:free
+ALLOW_PAID_MODELS=false
+```
+
+Restart after configuration changes. The default policy permits only free OpenRouter models and requests zero-price routing; availability and quotas still depend on the provider. A local tool-capable Ollama model is also supported.
+
+For browser inference, select **On-device → Enable on this device** in chat. This explicitly downloads model files and loads the model on a compatible WebGPU GPU. Stop, backgrounding the tab, leaving chat, and idle limits release the worker. Active inference can still cause lag on some hardware.
+
+**On-device does not mean fully local:** chat history and connected tools still pass through Folio's backend. See [browser AI setup and privacy boundaries](docs/BROWSER_AI.md).
+
+## Development and validation
+
+From the repository root, with your Python environment activated:
 
 ```bash
-uvicorn app:app --reload
+python -m pip install -r requirements-dev.txt
+npm ci --ignore-scripts
+npm run build:device
+npm run check
+npm test
+python -m pytest -q
+python -m ruff check folio tests scripts app.py
+python -m ruff format --check folio tests scripts app.py
 ```
 
-For local ARQ worker mode, set:
+The current local suite passes **172 Python tests** with **2 optional PostgreSQL checks skipped**, plus **31 JavaScript tests**. Checks cover portfolio calculations, account isolation, confirmations, conversation memory, research, streaming, Telegram behavior, and browser inference transport/resource cleanup. CI runs on Windows and Linux.
 
-```env
-QUEUE_MODE=arq
-REDIS_URL=redis://localhost:6379/0
-```
+Tests use isolated data and simulated model responses. They verify application behavior, not real-model accuracy or live broker access. The [demo guide](docs/DEMO.md) explains live acceptance checks; optional evaluation scripts record real-model results separately.
 
-Then run:
-
-```bash
-arq worker.WorkerSettings
-```
-
-## Database Setup
-
-Run the SQL in:
+## Explore the repository
 
 ```text
-db/schema.sql
+folio/                 API, agent, tools, persistence, integrations, and web UI
+  browser/             WebLLM worker source and small-model tool protocol
+  static/              Frontend and bundled browser-model worker
+supabase/migrations/   Versioned PostgreSQL schema changes
+tests/                 Python, JavaScript, and frontend/API integration checks
+scripts/               Evaluators, migration helpers, and worker build
+docs/                  Architecture, setup, integrations, and demo guides
 ```
 
-inside the Supabase SQL editor.
+| Guide                                     | Contents                                                                    |
+| ----------------------------------------- | --------------------------------------------------------------------------- |
+| [Setup and operations](docs/SETUP.md)     | Environment settings, imports, inference, Google login, and hosted storage. |
+| [Architecture](docs/ARCHITECTURE.md)      | Agent execution, permission boundaries, persistence, and background work.   |
+| [Integrations](docs/INTEGRATIONS.md)      | Broker and Telegram setup, disconnect behavior, and acceptance checks.      |
+| [Browser AI](docs/BROWSER_AI.md)          | Models, downloads, GPU safeguards, transport, and known limits.             |
+| [Database migrations](supabase/README.md) | Versioned SQL workflow and existing database baseline.                      |
+| [Demo walkthrough](docs/DEMO.md)          | A short product demonstration and evidence to discuss in interviews.        |
+| [Deployment notes](DEPLOY_RENDER.md)      | Hosting configuration and durability constraints.                           |
 
-The database stores:
+## Current boundaries
 
-- WhatsApp users
-- Broker accounts
-- Holdings snapshots
-- Chat messages
-- Chat summaries
-- Pending actions
-- Alerts
-- Watchlist items
-- Paper orders
-- Audit events
+Folio is a personal showcase project. Holdings prices are snapshots, not a licensed live market-data feed. The assistant cannot place trades. Broker and Telegram integrations require operator/provider setup and authorized accounts. Search engines and model endpoints can be unavailable or rate-limited.
 
-## Render Deployment
+Run **one application worker**: conversation locks and background ownership are process-local. Multiple replicas need distributed coordination. Browser-model tool quality remains experimental; hardware inference is not part of the automated suite.
 
-The hackathon deployment uses one free Render Web Service:
+Keep `.env`, encryption keys, tokens, database exports, and personal portfolio data out of Git. Use sample holdings for public demonstrations.
 
-```env
-QUEUE_MODE=inline
-```
+---
 
-Build command:
-
-```bash
-pip install -r requirements.txt
-```
-
-Start command:
-
-```bash
-uvicorn app:app --host 0.0.0.0 --port $PORT
-```
-
-Health check:
-
-```text
-https://your-render-service.onrender.com/health
-```
-
-Expected response:
-
-```json
-{"status":"ok","app_env":"production"}
-```
-
-## Alert Checking
-
-In the free Render deployment, the app uses `QUEUE_MODE=inline`, so ARQ cron jobs do not run automatically.
-
-To check alerts periodically, use GitHub Actions or an external scheduler such as cron-job.org and call:
-
-```text
-POST https://your-render-service.onrender.com/jobs/check-alerts?api_secret=YOUR_API_SECRET
-```
-
-Recommended MVP schedule:
-
-```text
-Every 5-10 minutes
-```
-
-This path is wired for scheduled checks. Live alert delivery requires Zerodha quote/LTP permission for the connected Kite app. Without that permission, alerts remain saved in Supabase but cannot be triggered from Zerodha live prices.
-
-### GitHub Actions Cron
-
-This repo includes:
-
-```text
-.github/workflows/check-alerts.yml
-```
-
-Add this GitHub repository secret:
-
-```text
-ALERT_JOB_API_SECRET=your API_SECRET value from Render
-```
-
-The workflow runs every 10 minutes and can also be triggered manually from the GitHub Actions tab. It first checks `/health`, then calls `/jobs/check-alerts`.
-
-## Web Search
-
-The chatbot can use Tavily for recent/current public information that is not available from Supabase, Zerodha, or memory.
-
-Natural language examples:
-
-```text
-latest news about INFY
-what happened to TCS today
-```
-
-Forced search command:
-
-```text
-/search latest RBI update about markets
-```
-
-Search replies include source links and remain informational only, not investment advice.
-
-The bot uses web search only when the user asks for recent/current public information, or when the `/search` command is used. Portfolio facts still come from Supabase and Zerodha, not from web search.
-
-## WhatsApp Setup
-
-In Meta Developers, configure the webhook:
-
-```text
-Callback URL: https://your-render-service.onrender.com/webhooks/whatsapp
-Verify token: same value as WHATSAPP_VERIFY_TOKEN
-Subscribed field: messages
-```
-
-For the current prototype, users must be added as test recipients if using Meta's WhatsApp test number.
-
-## Zerodha Setup
-
-In Zerodha Kite Developer Console, set the redirect URL:
-
-```text
-https://your-render-service.onrender.com/auth/zerodha/callback
-```
-
-The app uses Zerodha's official login flow. Users should never share Zerodha passwords, PINs, OTPs, or API secrets in WhatsApp.
-
-## Safety And Scope
-
-This is a hackathon MVP, not a regulated financial advisory product.
-
-- Real order placement is disabled.
-- Buy/sell flows are paper-trade simulations only.
-- The bot should not provide personalized investment advice.
-- Users must opt in before portfolio features.
-- Broker tokens are encrypted before storage.
-- WhatsApp webhook signatures are verified in production.
-- Periodic alert checking is handled by an external scheduler in free Render mode, or by ARQ cron jobs in worker mode.
-
-## Current Status
-
-The production demo flow is working:
-
-```text
-WhatsApp message
-→ Render webhook
-→ Supabase-backed user flow
-→ cleaned backend context + chatbot response
-→ WhatsApp reply
-```
-
-The MVP is ready for hackathon Phase 1 demo and now includes consent onboarding, Zerodha linking, WhatsApp chat, cleaned LLM context, Tavily search with sources, saved alerts, and external cron wiring.
-
-Known prototype limitations:
-
-- Mixed multi-part questions currently follow the primary detected intent first.
-- Live alert triggering depends on Zerodha LTP/quote permission.
-- Real trading is disabled; buy/sell flows are confirmation-only paper simulations.
-- A real WhatsApp Business number is needed before opening access beyond Meta test recipients.
+<div align="center">
+Built to turn portfolio questions into traceable tool use and clear answers.
+</div>

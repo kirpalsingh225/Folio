@@ -1,0 +1,18 @@
+[
+  {
+    "id": "Hermes-3-Llama-3.2-3B-q4f16_1-MLC",
+    "name": "Hermes 3 · 3B",
+    "description": "A compact conversational model. Experimental agent support.",
+    "memory_mb": 2264,
+    "download_mb": 1810,
+    "context_tokens": 8192
+  },
+  {
+    "id": "Qwen3-1.7B-q4f16_1-MLC",
+    "name": "Qwen 3 · 1.7B",
+    "description": "A smaller alternative for lighter devices. Experimental agent support.",
+    "memory_mb": 2037,
+    "download_mb": 970,
+    "context_tokens": 8192
+  }
+]

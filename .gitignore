@@ -7,3 +7,12 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 dump.rdb
+.data/
+.coverage
+htmlcov/
+test-results/
+playwright-report/
+node_modules/
+eval-results/
+supabase/.temp/
+supabase/.branches/
