@@ -6,7 +6,7 @@
 
 A portfolio workspace with a tool-using AI assistant, connected accounts, and conversations that continue on Telegram.
 
-[![Tests](https://github.com/kirpalsingh225/PortfolioPing/actions/workflows/tests.yml/badge.svg)](https://github.com/kirpalsingh225/PortfolioPing/actions/workflows/tests.yml)
+[![Tests](https://github.com/kirpalsingh225/Folio/actions/workflows/tests.yml/badge.svg?branch=feature%2Fkirpal)](https://github.com/kirpalsingh225/Folio/actions/workflows/tests.yml)
 ![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
@@ -87,8 +87,8 @@ Folio exposes **12 tools** across portfolio analysis, research, conversation ret
 ### Windows
 
 ```powershell
-git clone https://github.com/kirpalsingh225/PortfolioPing.git
-cd PortfolioPing
+git clone --branch feature/kirpal https://github.com/kirpalsingh225/Folio.git
+cd Folio
 powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1
 ```
 
@@ -97,8 +97,8 @@ The execution-policy override applies to that PowerShell process. The launcher c
 ### macOS / Linux
 
 ```bash
-git clone https://github.com/kirpalsingh225/PortfolioPing.git
-cd PortfolioPing
+git clone --branch feature/kirpal https://github.com/kirpalsingh225/Folio.git
+cd Folio
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
@@ -124,6 +124,10 @@ Restart after configuration changes. The default policy permits only free OpenRo
 For browser inference, select **On-device → Enable on this device** in chat. This explicitly downloads model files and loads the model on a compatible WebGPU GPU. Stop, backgrounding the tab, leaving chat, and idle limits release the worker. Active inference can still cause lag on some hardware.
 
 **On-device does not mean fully local:** chat history and connected tools still pass through Folio's backend. See [browser AI setup and privacy boundaries](docs/BROWSER_AI.md).
+
+## Development workflow
+
+Current development lives on `feature/kirpal`. Push changes there and review them before merging into `main` through a pull request.
 
 ## Development and validation
 
