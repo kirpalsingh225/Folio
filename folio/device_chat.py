@@ -31,6 +31,7 @@ class BrowserModel(Model):
         self.request_id = 0
 
     async def _stream(self, messages, include_tools, max_tokens):
+        self.check_context(messages, include_tools, min(max_tokens, 1024))
         self.request_id += 1
         request_id = str(self.request_id)
         await self.socket.send_json(

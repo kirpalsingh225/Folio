@@ -3,7 +3,7 @@ import json
 import pytest
 from starlette.websockets import WebSocketDisconnect
 
-from folio.agent import SUMMARY_SYSTEM
+from folio.summary_prompt import SUMMARY_SYSTEM
 from folio.device_chat import MODELS
 
 

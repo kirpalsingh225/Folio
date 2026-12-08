@@ -72,8 +72,8 @@ flowchart TD
 
 ### Engineering choices
 
-- **A bounded agent loop:** tool steps, output size, execution time, and working context have explicit limits. Failures and interrupted responses remain visible.
-- **Durable conversation memory:** a separate summarizer call compacts older exchanges; recent turns remain available, and original messages are retained for conversation search.
+- **A model-driven agent loop:** no fixed tool-round or overall duration cap; output and working context stay bounded. OpenRouter calls, including summaries, share configurable request pacing across hosts. Failures and interrupted responses remain visible.
+- **Conversation memory:** separate summarizer calls compact older exchanges and growing research work before model requests exceed their context budget. Original chat messages remain available for conversation search.
 - **Permissions outside the prompt:** authenticated account identity comes from the server. Tool arguments cannot select another user or confirm a proposed action.
 - **Research with provenance:** the page reader retains extracted documents within a turn and supports focused passages, literal search, and sequential continuation. Citation IDs resolve only to registered sources.
 - **Explicit inference boundaries:** Standard uses the configured server provider. On-device runs generation and summarization in a browser worker, with no automatic cloud fallback.
@@ -144,7 +144,7 @@ python -m ruff check folio tests scripts app.py
 python -m ruff format --check folio tests scripts app.py
 ```
 
-The current local suite passes **212 Python tests** with **2 optional PostgreSQL checks skipped**, plus **31 JavaScript tests**. Checks cover portfolio calculations, account isolation, confirmations, conversation memory, research, streaming, Telegram behavior, and browser inference transport/resource cleanup. CI runs on Windows and Linux.
+The current local suite passes **220 Python tests** with **2 optional PostgreSQL checks skipped**, plus **31 JavaScript tests**. Checks cover portfolio calculations, account isolation, confirmations, conversation memory, research, streaming, Telegram behavior, and browser inference transport/resource cleanup. CI runs on Windows and Linux.
 
 Tests use isolated data and simulated model responses. They verify application behavior, not real-model accuracy or live broker access. The [demo guide](docs/DEMO.md) explains live acceptance checks; optional evaluation scripts record real-model results separately.
 

@@ -8,6 +8,7 @@ from folio.agent import Agent, Model, ModelError, SYSTEM
 from folio.memory import ContextError, ContextMemory, estimate_tokens
 from folio.settings import Settings
 from folio.store import Store
+from folio.summary_prompt import summary_messages
 from folio.tools import Tools, tool_definitions
 from tests.conftest import ScriptedModel, tool
 
@@ -114,7 +115,12 @@ async def test_large_backlog_is_summarized_in_bounded_batches(settings):
     messages = await manager(settings, store, cid, model).prepare(SYSTEM, [])
     assert len(model.sources) > 1
     for source in model.sources:
-        assert estimate_tokens(source) + 1800 + settings.context_summary_tokens + 512 <= settings.context_budget_tokens
+        assert (
+            estimate_tokens({"messages": summary_messages(source, settings.context_summary_tokens)})
+            + settings.context_summary_tokens
+            + 512
+            <= settings.context_budget_tokens
+        )
     assert messages[-1]["content"] == "Current question"
 
 
@@ -296,3 +302,162 @@ async def test_summarization_transport_disables_tools_and_rejects_truncation(set
     transport(monkeypatch, handler)
     with pytest.raises(ModelError, match="cut off"):
         await Model(settings).summarize({"previous_summary": "", "messages": []}, 1500)
+
+
+def task_round(index, content):
+    identifier = f"round-{index}"
+    return [
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {"id": identifier, "type": "function", "function": {"name": "read_web_pages", "arguments": "{}"}}
+            ],
+        },
+        {
+            "role": "tool",
+            "tool_call_id": identifier,
+            "content": json.dumps({"result_ref": f"saved-{index}", "evidence": content}),
+        },
+    ]
+
+
+async def test_long_single_task_summarizes_original_evidence_and_preserves_pairs(settings):
+    store, cid = seed(settings, count=0)
+    model = SummaryModel(
+        "Source [1]: publisher date verified; source [2]: snippet date unverified. References saved-0 and saved-1 remain evidence receipts."
+    )
+    memory = manager(settings, store, cid, model)
+    active = [m for i in range(90) for m in task_round(i, f"Original evidence {i}: " + "x" * 1200)]
+    original_history = store.history(cid)
+    messages = await memory.prepare(SYSTEM, active)
+    assert model.sources
+    assert any("Original evidence 0" in json.dumps(source) for source in model.sources)
+    assert memory.active_summary in json.dumps(messages)
+    assert len(active) < 180
+    calls = {call["id"] for m in messages for call in m.get("tool_calls", [])}
+    replies = {m["tool_call_id"] for m in messages if m["role"] == "tool"}
+    assert calls == replies
+    assert memory.estimate_request(messages) + settings.model_max_output_tokens + 512 <= settings.context_budget_tokens
+    assert store.history(cid) == original_history
+    assert store.one("SELECT COUNT(*) AS n FROM context_metrics WHERE phase='active_summary'")["n"] >= 1
+    for source in model.sources:
+        assert memory.summary_fits(source)
+    old_calls = len(model.sources)
+    again = await memory.prepare(SYSTEM, active)
+    assert len(model.sources) == old_calls
+    assert memory.active_summary in json.dumps(again)
+
+
+async def test_active_summary_failure_preserves_original_rounds(settings):
+    store, cid = seed(settings, count=0)
+    memory = manager(settings, store, cid, SummaryModel(""))
+    active = [m for i in range(90) for m in task_round(i, "evidence" * 400)]
+    original = copy.deepcopy(active)
+    with pytest.raises(ContextError, match="summarization failed"):
+        await memory.prepare(SYSTEM, active)
+    assert active == original
+    assert not memory.active_summary
+
+
+async def test_oversized_exchange_is_chunked_without_omitting_unicode_text(settings):
+    store, cid = seed(settings, count=0)
+    model = SummaryModel()
+    memory = manager(settings, store, cid, model)
+    message = {"role": "user", "content": 'नमस्ते 🌿 "quoted" \\ ' * 6000}
+    await memory.summarize_bounded({"previous_summary": "", "messages": [message]}, "summary")
+    fragments = [m["content"] for source in model.sources for m in source["messages"]]
+    assert len(fragments) > 1
+    assert "".join(fragments) == json.dumps(message, ensure_ascii=False, separators=(",", ":"))
+    assert all(memory.summary_fits(source) for source in model.sources)
+    assert model.sources[1]["previous_summary"] == model.summary
+
+
+async def test_oversized_current_request_is_summarized_but_original_is_saved(settings):
+    store, cid = seed(settings, count=0)
+    content = "Please compare these public announcements: " + "Long public evidence. " * 3000
+    store.message(cid, "user", content)
+    model = SummaryModel("Compare the announcements and distinguish publisher dates from snippets.")
+    memory = manager(settings, store, cid, model)
+    messages = await memory.prepare(SYSTEM, [])
+    assert model.sources
+    assert "Condensed current request" in messages[-1]["content"]
+    assert store.history(cid)[-1]["content"] == content
+    assert memory.estimate_request(messages) + settings.model_max_output_tokens + 512 <= settings.context_budget_tokens
+
+
+async def test_oversized_historical_exchange_advances_checkpoint_only_after_all_chunks(settings):
+    store, cid = seed(settings, count=0)
+    store.message(cid, "user", "Old question " * 5000)
+    store.message(cid, "assistant", "Old answer " * 5000)
+    store.message(cid, "user", "Continue this research")
+    model = SummaryModel()
+    memory = manager(settings, store, cid, model)
+    messages = await memory.prepare(SYSTEM, [])
+    assert len(model.sources) > 1
+    assert (
+        store.one("SELECT through_id FROM conversation_summaries")["through_id"]
+        == store.one("SELECT MAX(id) AS id FROM messages WHERE role='assistant'")["id"]
+    )
+    assert messages[-1]["content"] == "Continue this research"
+
+
+async def test_transport_rejects_oversized_chat_or_summary_before_network_call(settings, monkeypatch):
+    import httpx
+
+    def forbidden(**kwargs):
+        raise AssertionError("Oversized requests must not reach the provider")
+
+    monkeypatch.setattr(httpx, "AsyncClient", forbidden)
+    model = Model(settings)
+    with pytest.raises(ModelError, match="No model request was sent"):
+        _ = [d async for d in model.stream([{"role": "user", "content": "x" * 30000}])]
+    with pytest.raises(ModelError, match="No model request was sent"):
+        await model.summarize({"messages": [{"role": "user", "content": "x" * 30000}]}, 1500)
+
+
+async def test_summary_progress_is_streamed_before_model_finishes(settings):
+    import asyncio
+
+    store, cid = seed(settings)
+    waiting = asyncio.Event()
+    release = asyncio.Event()
+
+    class DelayedSummary(SummaryModel):
+        async def summarize(self, source, budget):
+            waiting.set()
+            await release.wait()
+            return await super().summarize(source, budget)
+
+    memory = manager(settings, store, cid, DelayedSummary())
+    events = memory.prepare_events(SYSTEM, [])
+    first = await anext(events)
+    assert first == {"type": "context_status", "message": "Summarising conversation…"}
+    await waiting.wait()
+    assert store.one("SELECT * FROM conversation_summaries") is None
+    release.set()
+    remaining = [event async for event in events]
+    assert remaining[-1]["type"] == "context_ready"
+    assert memory.progress is None
+
+
+async def test_cancelled_preparation_progress_cancels_summary_and_keeps_checkpoint(settings):
+    import asyncio
+
+    store, cid = seed(settings)
+    cancelled = asyncio.Event()
+
+    class WaitingSummary(SummaryModel):
+        async def summarize(self, source, budget):
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.set()
+
+    memory = manager(settings, store, cid, WaitingSummary())
+    events = memory.prepare_events(SYSTEM, [])
+    assert (await anext(events))["type"] == "context_status"
+    await events.aclose()
+    await cancelled.wait()
+    assert memory.progress is None
+    assert store.one("SELECT * FROM conversation_summaries") is None
