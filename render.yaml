@@ -2,7 +2,7 @@
 # Set secret values in Render. Never replace the existing encryption key.
 services:
   - type: web
-    name: folio
+    name: folio-demo
     runtime: python
     branch: feature/kirpal
     plan: free
