@@ -1,0 +1,2 @@
+# Deployment CLI only; not part of the web app runtime.
+modal==1.7.0

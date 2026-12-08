@@ -61,6 +61,8 @@ class Settings(BaseSettings):
     telegram_bot_token: SecretStr = SecretStr("")
     job_secret: str = ""
     sync_interval_seconds: int = Field(default=0, ge=0)
+    background_jobs_enabled: bool = True
+    startup_recovery_enabled: bool = True
 
     @property
     def model_ready(self) -> bool:

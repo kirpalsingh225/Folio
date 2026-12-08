@@ -144,7 +144,7 @@ python -m ruff check folio tests scripts app.py
 python -m ruff format --check folio tests scripts app.py
 ```
 
-The current local suite passes **193 Python tests** with **2 optional PostgreSQL checks skipped**, plus **31 JavaScript tests**. Checks cover portfolio calculations, account isolation, confirmations, conversation memory, research, streaming, Telegram behavior, and browser inference transport/resource cleanup. CI runs on Windows and Linux.
+The current local suite passes **200 Python tests** with **2 optional PostgreSQL checks skipped**, plus **31 JavaScript tests**. Checks cover portfolio calculations, account isolation, confirmations, conversation memory, research, streaming, Telegram behavior, and browser inference transport/resource cleanup. CI runs on Windows and Linux.
 
 Tests use isolated data and simulated model responses. They verify application behavior, not real-model accuracy or live broker access. The [demo guide](docs/DEMO.md) explains live acceptance checks; optional evaluation scripts record real-model results separately.
 
@@ -168,6 +168,7 @@ docs/                  Architecture, setup, integrations, and demo guides
 | [Browser AI](docs/BROWSER_AI.md)          | Models, downloads, GPU safeguards, transport, and known limits.             |
 | [Database migrations](supabase/README.md) | Versioned SQL workflow and existing database baseline.                      |
 | [Demo walkthrough](docs/DEMO.md)          | A short product demonstration and evidence to discuss in interviews.        |
+| [Modal deployment](DEPLOY_MODAL.md) | Scale-to-zero hosting, zero-spend gate, secrets, and verification. |
 | [Deployment notes](DEPLOY_RENDER.md)      | Hosting configuration and durability constraints.                           |
 
 ## Current boundaries

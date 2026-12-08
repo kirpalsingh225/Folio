@@ -159,23 +159,22 @@ def create_app(settings: Settings | None = None, model=None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app):
-        # A crashed in-flight delivery is uncertain and needs review, not automatic replay.
-        telegram.recover()
-        store.execute("UPDATE runs SET status='interrupted' WHERE status='running'")
-        task = asyncio.create_task(worker())
-        polling = asyncio.create_task(telegram.poll_loop())
-        yield
-        polling.cancel()
-        task.cancel()
+        # Only a persistent, exclusive host may repair abandoned background work.
+        # A serverless cold start can overlap another deployment using the same DB.
+        if settings.startup_recovery_enabled:
+            telegram.recover()
+            store.execute("UPDATE runs SET status='interrupted' WHERE status='running'")
+        tasks = []
+        if settings.background_jobs_enabled:
+            tasks = [asyncio.create_task(worker()), asyncio.create_task(telegram.poll_loop())]
         try:
-            await task
-        except asyncio.CancelledError:
-            pass
-        try:
-            await polling
-        except asyncio.CancelledError:
-            pass
-        store.close()
+            yield
+        finally:
+            for task in tasks:
+                task.cancel()
+            if tasks:
+                await asyncio.gather(*tasks, return_exceptions=True)
+            store.close()
 
     app = FastAPI(title="Folio", version="1.0.0", lifespan=lifespan)
     app.state.store, app.state.agent, app.state.settings = store, agent, settings

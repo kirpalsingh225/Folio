@@ -129,12 +129,15 @@ class Model:
         }
         if include_tools:
             payload["tools"] = tool_definitions()
+        if include_tools and not local:
+            payload["tool_choice"] = "auto"
+            payload["provider"] = {"require_parameters": True}
         if not local:
             payload["stream_options"] = {"include_usage": True}
             if not include_tools:
                 payload["reasoning"] = {"enabled": False}
         if not local and not s.allow_paid_models:
-            payload["provider"] = {"max_price": {"prompt": 0, "completion": 0}}
+            payload.setdefault("provider", {})["max_price"] = {"prompt": 0, "completion": 0}
         headers = {"Authorization": f"Bearer {'ollama' if local else s.openrouter_api_key}"}
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(90, connect=10)) as client:
