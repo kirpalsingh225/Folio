@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from pydantic import ValidationError
 
+from folio.model_limits import ModelPacer
 from folio.memory import ContextError, ContextMemory, SummaryResult
 from folio.research import finalize_citations
 from folio.store import now, uid
@@ -45,8 +46,7 @@ document. This is lexical matching: reformulate or use find for exact phrases if
 Read neighboring passage_ids for context. Continue the same focus/find selection with cursor=next_cursor.
 For whole-document summaries read sequentially, continuing one source with start_passage=next_start_passage
 until coverage.complete is true. Never claim full coverage from ranked excerpts or a truncated page.
-Coverage means extracted text supplied, not proof that all website content was extracted. If time or
-step limits prevent complete reading, explicitly describe the result as partial. Cache is per turn;
+Coverage means extracted text supplied, not proof that all website content was extracted. If reading is interrupted, explicitly describe the result as partial. Cache is per turn;
 search again in later turns before using source IDs. Cite source IDs, never passage numbers.
 Run independent queries together with search_web. Search again only if useful evidence is missing.
 Send only public company/topic terms to search engines, never private holdings amounts or personal data.
@@ -79,8 +79,9 @@ class ModelError(Exception):
 
 
 class Model:
-    def __init__(self, settings):
+    def __init__(self, settings, store=None):
         self.settings = settings
+        self.pacer = ModelPacer(settings, store)
 
     async def stream(self, messages: list[dict]):
         async for delta in self._stream(messages, True, self.settings.model_max_output_tokens):
@@ -138,10 +139,18 @@ class Model:
                 payload["reasoning"] = {"enabled": False}
         if not local and not s.allow_paid_models:
             payload.setdefault("provider", {})["max_price"] = {"prompt": 0, "completion": 0}
+        if not local:
+            async for _ in self.pacer.wait():
+                yield {"_status": "Waiting for model capacity…"}
         headers = {"Authorization": f"Bearer {'ollama' if local else s.openrouter_api_key}"}
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(90, connect=10)) as client:
                 async with client.stream("POST", base + "/chat/completions", headers=headers, json=payload) as response:
+                    if response.status_code == 429:
+                        await self.pacer.cooldown(response.headers.get("Retry-After"))
+                        raise ModelError(
+                            "OpenRouter is rate-limiting requests. Please wait before trying again; free daily quotas may also apply."
+                        )
                     response.raise_for_status()
                     async for line in response.aiter_lines():
                         if not line.startswith("data:"):
@@ -151,6 +160,11 @@ class Model:
                             break
                         data = json.loads(raw)
                         if data.get("error"):
+                            if str(data["error"].get("code")) == "429":
+                                await self.pacer.cooldown(None)
+                                raise ModelError(
+                                    "OpenRouter is rate-limiting requests. Please wait before trying again; free daily quotas may also apply."
+                                )
                             raise ModelError(
                                 "The model provider could not finish this response. Try again or check the configured model."
                             )
@@ -173,7 +187,7 @@ class Model:
 class Agent:
     def __init__(self, store, settings, model=None):
         self.store, self.settings = store, settings
-        self.model = model or Model(settings)
+        self.model = model or Model(settings, store)
         self.locks: dict[str, asyncio.Lock] = {}
 
     async def run(self, user: str, email: str, conversation: str, text: str):
@@ -210,114 +224,105 @@ class Agent:
         status = "failed"
         yield {"type": "start", "conversation_id": conversation, "run_id": run_id}
         try:
-            async with asyncio.timeout(self.settings.agent_timeout_seconds):
-                for _ in range(self.settings.agent_max_steps):
-                    yield {"type": "context_status", "message": "Preparing conversation memory…"}
-                    messages = await memory.prepare(system, active)
-                    step_active_start = len(active)
-                    yield {"type": "context_status", "message": "Connecting to the model…"}
-                    content = ""
-                    calls = {}
-                    usage = {}
-                    truncated = False
-                    async for delta in self.model.stream(messages):
-                        if delta.get("_usage"):
-                            usage = delta["_usage"]
-                        if delta.get("_finish_reason") == "length":
-                            truncated = True
-                        if delta.get("content"):
-                            content += delta["content"]
-                            answer += delta["content"]
-                            yield {"type": "delta", "text": delta["content"]}
-                        for call in delta.get("tool_calls", []):
-                            index = call.get("index", 0)
-                            target = calls.setdefault(
-                                index, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}}
-                            )
-                            target["id"] += call.get("id", "")
-                            target["function"]["name"] += call.get("function", {}).get("name", "")
-                            target["function"]["arguments"] += call.get("function", {}).get("arguments", "")
-                    memory.record("chat", {"messages": messages, "tools": tool_definitions()}, content, usage)
-                    if truncated:
-                        raise ModelError(
-                            "The model reached its response token limit. This reply is incomplete; ask a narrower follow-up."
+            while True:
+                yield {"type": "context_status", "message": "Preparing conversation memory…"}
+                messages = await memory.prepare(system, active)
+                step_active_start = len(active)
+                yield {"type": "context_status", "message": "Connecting to the model…"}
+                content = ""
+                calls = {}
+                usage = {}
+                truncated = False
+                async for delta in self.model.stream(messages):
+                    if delta.get("_status"):
+                        yield {"type": "context_status", "message": delta["_status"]}
+                    if delta.get("_usage"):
+                        usage = delta["_usage"]
+                    if delta.get("_finish_reason") == "length":
+                        truncated = True
+                    if delta.get("content"):
+                        content += delta["content"]
+                        answer += delta["content"]
+                        yield {"type": "delta", "text": delta["content"]}
+                    for call in delta.get("tool_calls", []):
+                        index = call.get("index", 0)
+                        target = calls.setdefault(
+                            index, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}}
                         )
-                    if not calls:
-                        if not content.strip():
-                            raise ModelError(
-                                "The model returned an empty answer. Try a model with tool-calling support."
-                            )
-                        status = "completed"
-                        break
-                    if len(calls) > 8:
-                        raise ModelError("The model requested too many tools in one step. Please narrow the request.")
-                    tool_calls = list(calls.values())
-                    for call in tool_calls:
-                        call["id"] = call["id"] or uid()
-                    active.append({"role": "assistant", "content": content or None, "tool_calls": tool_calls})
-                    for call in tool_calls:
-                        name = call["function"]["name"]
-                        yield {"type": "tool_start", "name": name}
-                        started = time.monotonic()
-                        try:
-                            # Adapt response size to the remaining window, including JSON escaping.
-                            current = messages + active[step_active_start:]
-                            available = (
-                                self.settings.context_budget_tokens - self.settings.model_max_output_tokens - 512
-                            )
-                            available -= memory.estimate_request(current)
-                            tools.results.budget = max(
-                                256, min(self.settings.context_tool_result_tokens, available // 2)
-                            )
-                            arguments = json.loads(call["function"]["arguments"] or "{}")
-                            if not isinstance(arguments, dict):
-                                raise ValueError("Tool arguments must be an object")
-                            result = await tools.call(name, arguments)
-                        except (ValueError, ValidationError):
-                            result = {
-                                "error": "Invalid tool arguments. Check the tool schema, clarify missing details, and correct the call."
-                            }
-                        except Exception:
-                            result = {
-                                "error": "This tool is unavailable. No successful change is confirmed. Explain the limitation or use another tool."
-                            }
-                        event = {
-                            "type": "tool_end",
-                            "name": name,
-                            "status": "error" if "error" in result or result.get("status") == "unavailable" else "ok",
-                            "duration_ms": round((time.monotonic() - started) * 1000),
-                        }
-                        if result.get("status") == "confirmation_required":
-                            event["proposal"] = result
-                        events.append(event)
-                        yield event
-                        if tools.research.attempted:
-                            yield {"type": "sources", "sources": tools.research.public_sources()}
-                        model_result = result
-                        if result.get("status") == "confirmation_required":
-                            model_result = {k: v for k, v in result.items() if k not in {"alert_id", "action_id"}}
-                        active.append(
-                            {
-                                "role": "tool",
-                                "tool_call_id": call["id"],
-                                "content": json.dumps(
-                                    memory.bound_tool_result(model_result),
-                                    allow_nan=False,
-                                    ensure_ascii=False,
-                                    separators=(",", ":"),
-                                ),
-                            }
-                        )
-                else:
+                        target["id"] += call.get("id", "")
+                        target["function"]["name"] += call.get("function", {}).get("name", "")
+                        target["function"]["arguments"] += call.get("function", {}).get("arguments", "")
+                memory.record("chat", {"messages": messages, "tools": tool_definitions()}, content, usage)
+                if truncated:
                     raise ModelError(
-                        "The assistant reached its tool-step limit. Ask a narrower follow-up; completed tool actions are recorded in Activity."
+                        "The model reached its response token limit. This reply is incomplete; ask a narrower follow-up."
+                    )
+                if not calls:
+                    if not content.strip():
+                        raise ModelError("The model returned an empty answer. Try a model with tool-calling support.")
+                    status = "completed"
+                    break
+                if len(calls) > 8:
+                    raise ModelError("The model requested too many tools in one step. Please narrow the request.")
+                tool_calls = list(calls.values())
+                for call in tool_calls:
+                    call["id"] = call["id"] or uid()
+                active.append({"role": "assistant", "content": content or None, "tool_calls": tool_calls})
+                for call in tool_calls:
+                    name = call["function"]["name"]
+                    yield {"type": "tool_start", "name": name}
+                    started = time.monotonic()
+                    try:
+                        # Adapt response size to the remaining window, including JSON escaping.
+                        current = messages + active[step_active_start:]
+                        available = self.settings.context_budget_tokens - self.settings.model_max_output_tokens - 512
+                        available -= memory.estimate_request(current)
+                        tools.results.budget = max(256, min(self.settings.context_tool_result_tokens, available // 2))
+                        arguments = json.loads(call["function"]["arguments"] or "{}")
+                        if not isinstance(arguments, dict):
+                            raise ValueError("Tool arguments must be an object")
+                        result = await tools.call(name, arguments)
+                    except (ValueError, ValidationError):
+                        result = {
+                            "error": "Invalid tool arguments. Check the tool schema, clarify missing details, and correct the call."
+                        }
+                    except Exception:
+                        result = {
+                            "error": "This tool is unavailable. No successful change is confirmed. Explain the limitation or use another tool."
+                        }
+                    event = {
+                        "type": "tool_end",
+                        "name": name,
+                        "status": "error" if "error" in result or result.get("status") == "unavailable" else "ok",
+                        "duration_ms": round((time.monotonic() - started) * 1000),
+                    }
+                    if result.get("status") == "confirmation_required":
+                        event["proposal"] = result
+                    events.append(event)
+                    yield event
+                    if tools.research.attempted:
+                        yield {"type": "sources", "sources": tools.research.public_sources()}
+                    model_result = result
+                    if result.get("status") == "confirmation_required":
+                        model_result = {k: v for k, v in result.items() if k not in {"alert_id", "action_id"}}
+                    active.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": call["id"],
+                            "content": json.dumps(
+                                memory.bound_tool_result(model_result),
+                                allow_nan=False,
+                                ensure_ascii=False,
+                                separators=(",", ":"),
+                            ),
+                        }
                     )
         except (ModelError, ContextError, TimeoutError) as exc:
             yield {
                 "type": "error",
                 "message": str(exc)
                 if isinstance(exc, (ModelError, ContextError))
-                else "This request timed out. Try a smaller question; any completed tool actions remain recorded.",
+                else "A model or tool request timed out. Completed tool actions remain recorded; please retry.",
             }
         except asyncio.CancelledError:
             status = "cancelled"

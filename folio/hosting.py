@@ -44,7 +44,6 @@ def modal_settings():
     settings.telegram_bot_token = SecretStr("")
     settings.allow_paid_models = False
     settings.llm_provider = "openrouter"
-    settings.agent_timeout_seconds = min(settings.agent_timeout_seconds, 120)
     if not settings.model_ready:
         raise ValueError("Configure an OpenRouter :free model for Modal")
     return settings

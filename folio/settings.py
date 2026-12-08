@@ -21,8 +21,7 @@ class Settings(BaseSettings):
     openrouter_api_key: str = ""
     openrouter_model: str = "nvidia/nemotron-3.5-lightning:free"
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
-    agent_max_steps: int = Field(default=8, ge=1, le=16)
-    agent_timeout_seconds: int = Field(default=180, ge=10, le=600)
+    openrouter_requests_per_minute: int = Field(default=15, ge=1, le=10000)
     context_budget_tokens: int = Field(default=24000, ge=4096, le=1000000)
     context_summary_trigger_tokens: int = Field(default=10000, ge=1024)
     context_summary_tokens: int = Field(default=1500, ge=256)

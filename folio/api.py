@@ -487,30 +487,28 @@ def create_app(settings: Settings | None = None, model=None) -> FastAPI:
         device_sessions.add(account["id"])
         try:
             await socket.accept()
-            async with asyncio.timeout(settings.agent_timeout_seconds + 15):
-                first = await asyncio.wait_for(receive_packet(socket), timeout=10)
-                model_id = first.pop("model_id", "")
-                if model_id not in MODEL_IDS:
-                    raise ValueError("Unsupported on-device model.")
-                body = ChatRequest.model_validate(first)
-                if not body.message.strip():
-                    raise ValueError("Enter a message.")
-                conversation = store.conversation(account["id"], body.conversation_id, body.message)
-                local_settings = settings.model_copy(
-                    update={
-                        "agent_max_steps": 6,
-                        "model_max_output_tokens": 1024,
-                        "context_tool_result_tokens": 3000,
-                        "context_budget_tokens": 20000,
-                        "context_summary_trigger_tokens": 14000,
-                        "context_summary_tokens": 768,
-                        "context_recent_turns": 1,
-                    }
-                )
-                browser_model = BrowserModel(local_settings, socket, model_id)
-                local_agent = Agent(store, local_settings, browser_model)
-                local_agent.locks = agent.locks
-                await drive_browser_agent(socket, local_agent, account, conversation, body.message, browser_model)
+            first = await asyncio.wait_for(receive_packet(socket), timeout=10)
+            model_id = first.pop("model_id", "")
+            if model_id not in MODEL_IDS:
+                raise ValueError("Unsupported on-device model.")
+            body = ChatRequest.model_validate(first)
+            if not body.message.strip():
+                raise ValueError("Enter a message.")
+            conversation = store.conversation(account["id"], body.conversation_id, body.message)
+            local_settings = settings.model_copy(
+                update={
+                    "model_max_output_tokens": 1024,
+                    "context_tool_result_tokens": 3000,
+                    "context_budget_tokens": 20000,
+                    "context_summary_trigger_tokens": 14000,
+                    "context_summary_tokens": 768,
+                    "context_recent_turns": 1,
+                }
+            )
+            browser_model = BrowserModel(local_settings, socket, model_id)
+            local_agent = Agent(store, local_settings, browser_model)
+            local_agent.locks = agent.locks
+            await drive_browser_agent(socket, local_agent, account, conversation, body.message, browser_model)
         except (ValueError, TimeoutError, ModelError):
             await socket.send_json(
                 {

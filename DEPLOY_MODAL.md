@@ -33,7 +33,7 @@ Set APP_BASE_URL to the actual deployed endpoint origin, and add `<origin>/auth/
 
 ## Serverless behavior
 
-`folio.hosting.modal_settings` requires the cloud secrets and HTTPS origin, sets production cookies and Google identity, forbids paid models, and caps agent execution at 120 seconds. Modal's HTTP front end has a 150-second request window; long work should be split rather than relying on redirect-based result polling for streamed chat.
+`folio.hosting.modal_settings` requires the cloud secrets and HTTPS origin, sets production cookies and Google identity, and forbids paid models. Folio has no overall agent timeout or tool-round cap. Outgoing OpenRouter calls are paced using OPENROUTER_REQUESTS_PER_MINUTE (default 15), shared through the existing limits table across hosts using the same key and database. Individual network operations retain their transport timeouts. Modal's HTTP front end has a 150-second request window; long work should be split rather than relying on redirect-based result polling for streamed chat.
 
 Continuous Telegram polling, refresh workers and startup-wide recovery are disabled on Modal. A cold start must not mark Render's live runs interrupted or compete for Telegram updates. Request-driven chat and manual tools remain available. Scheduled alerts, Telegram and daily briefings require a separate tested design before enabling them on this host.
 

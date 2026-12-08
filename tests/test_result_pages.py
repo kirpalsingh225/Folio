@@ -209,7 +209,6 @@ async def test_agent_follows_pages_and_compacts_active_evidence(settings):
     from folio.agent import Agent
     from tests.conftest import tool
 
-    settings.agent_max_steps = 16
     settings.tool_page_size = 50
     store = Store(settings.database_path)
     symbols = [f"STOCK{i:04}" + "X" * 20 for i in range(120)]

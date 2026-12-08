@@ -70,11 +70,16 @@ async def test_unknown_tool_cannot_execute(settings):
     assert next(e for e in events if e["type"] == "tool_end")["status"] == "error"
 
 
-async def test_step_limit_and_failure_recorded(settings):
-    settings.agent_max_steps = 1
-    events, store, _, _ = await run_agent(settings, [[tool("get_portfolio", {})]])
-    assert any(e["type"] == "error" and "step limit" in e["message"] for e in events)
-    assert store.one("SELECT status FROM runs")["status"] == "failed"
+async def test_research_can_continue_past_previous_step_limit(settings):
+    settings.context_budget_tokens = 100000
+    turns = [[tool("get_portfolio", {}, identifier=f"call-{i}")] for i in range(20)]
+    turns.append([{"content": "Finished checking the available portfolio evidence."}])
+    events, store, model, _ = await run_agent(settings, turns)
+    assert len(model.requests) == 21
+    assert len([e for e in events if e["type"] == "tool_end"]) == 20
+    assert not any(e["type"] == "error" for e in events)
+    assert events[-1]["status"] == "completed"
+    assert store.one("SELECT status FROM runs")["status"] == "completed"
 
 
 async def test_provider_failure_is_explicit(settings):
@@ -198,3 +203,30 @@ async def test_sub_one_percent_weights_keep_explicit_units(settings):
     portfolio = await tools.call("get_portfolio", {"symbol": "SMALL"})
     concentration = await tools.call("analyze_concentration", {})
     assert portfolio["percentage_unit"] == concentration["percentage_unit"] == scenario["percentage_unit"]
+
+
+async def test_unbounded_agent_still_honors_cancellation(settings):
+    import asyncio
+
+    started = asyncio.Event()
+
+    class WaitingModel:
+        async def stream(self, messages):
+            started.set()
+            await asyncio.Event().wait()
+            yield {"content": "unreachable"}
+
+    store = Store(settings.database_path)
+    conversation = store.conversation("alice", None, "Cancel")
+    agent = Agent(store, settings, WaitingModel())
+
+    async def collect():
+        return [e async for e in agent.run("alice", "alice@example.com", conversation, "Continue")]
+
+    task = asyncio.create_task(collect())
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert store.one("SELECT status FROM runs")["status"] == "cancelled"
+    assert not agent.locks[conversation].locked()

@@ -23,7 +23,6 @@ def modal_environment(monkeypatch):
         "ALLOW_PAID_MODELS": "true",
         "BACKGROUND_JOBS_ENABLED": "true",
         "STARTUP_RECOVERY_ENABLED": "true",
-        "AGENT_TIMEOUT_SECONDS": "180",
     }.items():
         monkeypatch.setenv(key, value)
 
@@ -33,7 +32,7 @@ def test_modal_configuration_disables_persistent_host_behaviors(modal_environmen
     assert settings.app_env == "production" and settings.auth_provider == "supabase_google"
     assert not settings.background_jobs_enabled and not settings.startup_recovery_enabled
     assert not settings.telegram_bot_token.get_secret_value()
-    assert not settings.allow_paid_models and settings.agent_timeout_seconds == 120
+    assert not settings.allow_paid_models
     assert settings.model_ready
 
 

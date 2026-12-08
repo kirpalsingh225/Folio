@@ -239,15 +239,12 @@ async def test_tool_growth_triggers_compaction_between_model_steps_without_break
     assert messages[-2:] == active
 
 
-async def test_timeout_during_summary_returns_explicit_error_and_preserves_checkpoint(settings):
-    import asyncio
-
+async def test_provider_timeout_during_summary_preserves_checkpoint(settings):
     store, cid = seed(settings)
-    settings.agent_timeout_seconds = 0.01
 
     class SlowSummary(SummaryModel):
         async def summarize(self, source, budget):
-            await asyncio.sleep(10)
+            raise TimeoutError()
 
     events = [e async for e in Agent(store, settings, SlowSummary()).run("alice", "alice@example.com", cid, "Continue")]
     assert any(e["type"] == "error" and "timed out" in e["message"] for e in events)

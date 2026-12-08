@@ -53,6 +53,7 @@ class Store:
         with self.db() as db:
             db.executescript("""
             PRAGMA journal_mode=WAL;
+            CREATE TABLE IF NOT EXISTS limits(key TEXT PRIMARY KEY,count INTEGER,reset REAL);
             CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE,password TEXT,created TEXT);
             CREATE TABLE IF NOT EXISTS auth_flows(token TEXT PRIMARY KEY,verifier TEXT NOT NULL,expires REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS auth_identities(user_id TEXT PRIMARY KEY,auth_id TEXT UNIQUE NOT NULL);
