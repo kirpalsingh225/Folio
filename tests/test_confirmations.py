@@ -60,7 +60,12 @@ async def test_portfolio_tools_paginate_large_import(settings):
     store.save_snapshot("alice", "csv:a", "a", rows)
     tools = Tools(store, settings, "alice", "alice@example.com")
     first = await tools.call("get_portfolio", {})
-    second = await tools.call("get_portfolio", {"offset": 20, "limit": 50})
-    assert len(first["holdings"]) == 20 and first["has_more"]
-    assert len(second["holdings"]) == 40 and not second["has_more"]
+    collected = list(first["holdings"])
+    page = first
+    while page["has_more"]:
+        page = await tools.call("read_tool_result", {"result_ref": page["result_ref"], "cursor": page["next_cursor"]})
+        collected.extend(page["holdings"])
+    assert len(collected) == 60
+    assert len({r["symbol"] for r in collected}) == 60
+    assert first["has_more"] and first["returned"] <= settings.tool_page_size
     assert first["value"] == 7200

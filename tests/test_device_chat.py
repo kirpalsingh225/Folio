@@ -48,7 +48,7 @@ def test_local_generation_uses_existing_tools_history_feedback_and_no_hosted_mod
     assert not app.state.agent.model.requests
     assert any(event["type"] == "tool_end" and event["status"] == "ok" for event in events)
     done = events[-1]
-    assert done["status"] == "completed"
+    assert done["status"] == "completed", events
     start = next(event for event in events if event["type"] == "start")
     history = client.get("/api/conversations/" + start["conversation_id"]).json()
     assert history[-1]["content"] == "Your sample snapshot contains six holdings."

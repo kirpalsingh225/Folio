@@ -83,7 +83,7 @@ async def test_model_stream_uses_real_protocol_and_zero_price_filter(settings, m
     def handler(request):
         data = json.loads(request.content)
         assert data["stream"] is True
-        assert data["tools"][0]["function"]["name"] == "get_portfolio"
+        assert {"get_portfolio", "read_tool_result"} <= {entry["function"]["name"] for entry in data["tools"]}
         assert data["provider"]["max_price"] == {"prompt": 0, "completion": 0}
         return httpx.Response(200, text='data: {"choices":[{"delta":{"content":"Hello"}}]}\n\ndata: [DONE]\n\n')
 

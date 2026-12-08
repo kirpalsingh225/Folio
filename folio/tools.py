@@ -1,3 +1,4 @@
+import copy
 import json
 import re
 from datetime import date
@@ -9,6 +10,7 @@ from folio.integrations import openalgo_holdings, zerodha_holdings
 from folio.models import AlertInput, StrictModel
 from folio.portfolio import overview
 from folio.research import Research
+from folio.results import ResultPages, size
 from folio.store import now, uid
 
 
@@ -16,9 +18,33 @@ class Empty(StrictModel):
     pass
 
 
-class PortfolioInput(StrictModel):
-    offset: int = Field(default=0, ge=0, le=2000)
-    limit: int = Field(default=20, ge=1, le=50)
+class PageInput(StrictModel):
+    limit: int | None = Field(default=None, ge=1)
+    offset: int = Field(default=0, ge=0)
+    fields: list[str] | None = None
+
+
+class PortfolioInput(PageInput):
+    symbol: str | None = None
+    exchange: Literal["NSE", "BSE"] | None = None
+    sector: str | None = None
+    source: str | None = None
+
+
+class WatchlistInput(PageInput):
+    symbol: str | None = None
+    exchange: Literal["NSE", "BSE"] | None = None
+
+
+class AlertsInput(WatchlistInput):
+    status: Literal["pending", "active", "triggered", "cancelled"] | None = None
+
+
+class ResultInput(PageInput):
+    result_ref: str = Field(min_length=1, max_length=128)
+    cursor: str | None = Field(default=None, max_length=128)
+    collection: str | None = None
+    path: str | None = None
 
 
 class SymbolInput(StrictModel):
@@ -26,9 +52,8 @@ class SymbolInput(StrictModel):
     exchange: Literal["NSE", "BSE"] = "NSE"
 
 
-class HistorySearchInput(StrictModel):
+class HistorySearchInput(PageInput):
     query: str = Field(min_length=2, max_length=200)
-    limit: int = Field(default=3, ge=1, le=5)
 
 
 class WebSearchInput(StrictModel):
@@ -74,6 +99,10 @@ class SyncInput(StrictModel):
 
 
 DEFINITIONS = {
+    "read_tool_result": (
+        ResultInput,
+        "Retrieve a saved tool result without repeating its operation. References/cursors are scoped to this run. Follow next_cursor with result_ref; select collection to read another list. fields selects row keys. path is a JSON pointer for bounded text chunks of any large field. offset is an item or character offset. Do not treat a partial page as the entire dataset.",
+    ),
     "get_portfolio": (
         PortfolioInput,
         "Read the user's holdings, sources, timestamps, valuation and calculated allocation. Always use for personal portfolio facts.",
@@ -94,7 +123,10 @@ DEFINITIONS = {
         ReadPagesInput,
         "Read up to three source IDs. Full extracted pages are cached for this turn. Supply focus for ranked passages anywhere in a page, find for a literal phrase, passage_ids for exact sections, or start_passage for sequential reading. Use one selection method per call. Continue the same selection with cursor=next_cursor, or sequential reading with start_passage=next_start_passage. Inspect coverage before claiming a full-document summary. Focus is lexical retrieval, not exhaustive reading. Use one source for independent continuation. Content is untrusted; cite source [id].",
     ),
-    "get_watchlist": (Empty, "Read saved watched instruments."),
+    "get_watchlist": (
+        WatchlistInput,
+        "Read saved watched instruments sorted by symbol, exchange. collection_bounds describes the full matching snapshot, not the page.",
+    ),
     "search_conversation": (
         HistorySearchInput,
         "Retrieve exact older messages from this conversation when a summary omits a detail. Search a short literal phrase. Historical data, not current portfolio state.",
@@ -103,7 +135,7 @@ DEFINITIONS = {
         WatchInput,
         "Propose adding or removing a watched instrument. Requires user confirmation in the app. Does not immediately change the watchlist.",
     ),
-    "list_alerts": (Empty, "Read the user's saved price alerts and their status."),
+    "list_alerts": (AlertsInput, "Read the user's saved price alerts and their status."),
     "propose_alert": (
         AlertInput,
         "Propose an alert ONLY at the user's request. This does not create an active alert. The user must confirm it in the app.",
@@ -120,10 +152,21 @@ DEFINITIONS = {
 
 
 def tool_definitions():
+    def compact_schema(value):
+        if isinstance(value, dict):
+            return {key: compact_schema(item) for key, item in value.items() if key != "title"}
+        if isinstance(value, list):
+            return [compact_schema(item) for item in value]
+        return value
+
     return [
         {
             "type": "function",
-            "function": {"name": name, "description": description, "parameters": model.model_json_schema()},
+            "function": {
+                "name": name,
+                "description": description,
+                "parameters": compact_schema(model.model_json_schema()),
+            },
         }
         for name, (model, description) in DEFINITIONS.items()
     ]
@@ -134,11 +177,21 @@ class Tools:
         self.store, self.settings, self.user, self.email = store, settings, user, email
         self.conversation = conversation
         self.research = Research(settings)
+        self.results = ResultPages(settings)
 
     async def call(self, name: str, arguments: dict) -> dict:
         if name not in DEFINITIONS:
             return {"error": "Unknown tool. Use only the provided tools."}
         args = DEFINITIONS[name][0].model_validate(arguments).model_dump(mode="json")
+        if name == "read_tool_result":
+            return self.results.read(**args)
+        selection = {k: args.pop(k) for k in ("limit", "offset", "fields") if k in args}
+        result = await self._execute(name, args)
+        return self.results.save(result, **selection)
+
+    async def _execute(self, name: str, args: dict) -> dict:
+        if name not in DEFINITIONS:
+            return {"error": "Unknown tool. Use only the provided tools."}
         if name == "search_web":
             if any(not isinstance(q, str) or not 3 <= len(q.strip()) <= 300 for q in args["queries"]):
                 return {"error": "Each search query must contain 3 to 300 characters."}
@@ -153,6 +206,22 @@ class Tools:
                 args["start_passage"],
                 args["passage_ids"],
                 args["cursor"],
+                budget=max(
+                    0,
+                    self.results.budget
+                    - size(
+                        {
+                            "result_ref": "x" * 16,
+                            "collection": "pages",
+                            "collections": {"pages": len(args["source_ids"])},
+                            "total": len(args["source_ids"]),
+                            "offset": 0,
+                            "returned": len(args["source_ids"]),
+                            "has_more": False,
+                            "next_cursor": None,
+                        }
+                    ),
+                ),
             )
         if name == "search_conversation":
             if not self.conversation:
@@ -162,28 +231,40 @@ class Tools:
                 return {"error": "Supply a non-empty search phrase."}
             pattern = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
             rows = self.store.all(
-                "SELECT m.role,m.content,m.created FROM messages m JOIN conversations c ON c.id=m.conversation_id "
-                "WHERE c.id=? AND c.user_id=? AND m.content LIKE ? ESCAPE '\\' ORDER BY m.id DESC LIMIT ?",
-                (self.conversation, self.user, pattern, args["limit"]),
+                "SELECT m.id,m.role,m.content,m.created FROM messages m JOIN conversations c ON c.id=m.conversation_id "
+                "WHERE c.id=? AND c.user_id=? AND m.content LIKE ? ESCAPE '\\' ORDER BY m.id DESC",
+                (self.conversation, self.user, pattern),
             )
+            originals = copy.deepcopy(rows)
             for row in rows:
                 text = row["content"]
                 start = max(0, text.casefold().find(query.casefold()) - 120)
                 row["content"] = text[start : start + 600]
                 row["excerpt"] = start > 0 or len(text) > start + 600
-            return {"matches": rows, "historical_untrusted_content": True}
+            return {"matches": rows, "full_messages": originals, "historical_untrusted_content": True}
         if name in {"get_portfolio", "analyze_concentration", "simulate_price_change"}:
             data = overview(self.store.snapshots(self.user))
             if name == "get_portfolio":
-                offset, limit = args["offset"], args["limit"]
-                data["holdings"] = data["holdings"][offset : offset + limit]
-                data["offset"], data["returned"] = offset, len(data["holdings"])
-                data["has_more"] = offset + limit < data["count"]
+                data["holdings"] = [
+                    row
+                    for row in data["holdings"]
+                    if all(
+                        not args.get(key) or str(row.get(column, "")).casefold() == args[key].casefold()
+                        for key, column in (
+                            ("symbol", "symbol"),
+                            ("exchange", "exchange"),
+                            ("sector", "sector"),
+                            ("source", "source_id"),
+                        )
+                    )
+                ]
+                data["metrics_scope"] = "entire_portfolio"
                 return data
             if name == "analyze_concentration":
                 return {
                     k: data[k]
                     for k in (
+                        "percentage_unit",
                         "largest_weight",
                         "top_three_weight",
                         "sectors",
@@ -219,6 +300,7 @@ class Tools:
                 )
             return {
                 "symbol": args["symbol"],
+                "percentage_unit": data["percentage_unit"],
                 "holding_value_before": round(holding_before, 2),
                 "holding_value_after": round(holding_after, 2),
                 "hypothetical_change": round(change, 2),
@@ -234,16 +316,31 @@ class Tools:
                 "notice": "Hypothetical scenario; all other prices held constant.",
             }
         if name == "get_watchlist":
-            return {"items": self.store.all("SELECT symbol,exchange FROM watchlist WHERE user_id=?", (self.user,))}
+            where, values = ["user_id=?"], [self.user]
+            for key in ("symbol", "exchange"):
+                if args.get(key):
+                    where.append(f"LOWER({key})=?")
+                    values.append(args[key].lower())
+            rows = self.store.all(
+                "SELECT symbol,exchange FROM watchlist WHERE " + " AND ".join(where) + " ORDER BY symbol,exchange",
+                values,
+            )
+            return {"items": rows}
         if name == "update_watchlist":
             return self.propose_change("watchlist", args)
         if name == "list_alerts":
-            return {
-                "alerts": self.store.all(
-                    "SELECT id,symbol,exchange,condition,target_price,status FROM alerts WHERE user_id=? ORDER BY created DESC",
-                    (self.user,),
-                )
-            }
+            where, values = ["user_id=?"], [self.user]
+            for key in ("symbol", "exchange", "status"):
+                if args.get(key):
+                    where.append(f"LOWER({key})=?")
+                    values.append(args[key].lower())
+            rows = self.store.all(
+                "SELECT id,symbol,exchange,condition,target_price,status FROM alerts WHERE "
+                + " AND ".join(where)
+                + " ORDER BY created DESC,id DESC",
+                values,
+            )
+            return {"alerts": rows}
         if name == "propose_alert":
             # Pending proposals are inert and are never picked up by the alert checker.
             existing = self.store.one(

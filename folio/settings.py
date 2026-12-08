@@ -28,6 +28,11 @@ class Settings(BaseSettings):
     context_summary_tokens: int = Field(default=1500, ge=256)
     context_recent_turns: int = Field(default=4, ge=1, le=20)
     context_tool_result_tokens: int = Field(default=4000, ge=256)
+    tool_page_size: int = Field(default=20, ge=1)
+    tool_page_max_size: int = Field(default=50, ge=1)
+    tool_cache_entries: int = Field(default=64, ge=1)
+    tool_cache_bytes: int = Field(default=16_000_000, ge=4096)
+    context_active_recent_results: int = Field(default=2, ge=1)
     model_max_output_tokens: int = Field(default=2000, ge=256)
 
     @model_validator(mode="after")
@@ -36,6 +41,8 @@ class Settings(BaseSettings):
             raise ValueError("Summary trigger must leave space for model output and a 512-token safety margin")
         if self.context_summary_tokens >= self.context_summary_trigger_tokens:
             raise ValueError("Summary must be smaller than its trigger threshold")
+        if self.tool_page_size > self.tool_page_max_size:
+            raise ValueError("Default tool page size cannot exceed its maximum")
         return self
 
     allow_paid_models: bool = False
@@ -43,6 +50,8 @@ class Settings(BaseSettings):
     searxng_base_url: str = "http://127.0.0.1:8888"
     research_timeout_seconds: int = Field(default=12, ge=3, le=30)
     research_max_download_bytes: int = Field(default=1000000, ge=10000, le=3000000)
+    research_results_per_query: int = Field(default=4, ge=1, le=100)
+    research_max_sources: int = Field(default=12, ge=1, le=1000)
     openalgo_base_url: str = "http://127.0.0.1:5000"
     openalgo_api_key: str = ""
     # Server-level OpenAlgo credentials are deliberately scoped to one account.

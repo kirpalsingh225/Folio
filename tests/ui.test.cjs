@@ -787,7 +787,7 @@ test('browser protocol and WebSocket complete a real portfolio tool cycle and sa
               (entry) => entry.properties.name.const === 'get_portfolio',
             );
             assert.equal(portfolio.properties.arguments.additionalProperties, false);
-            assert.equal(portfolio.properties.arguments.properties.limit.type, 'integer');
+            assert.ok(portfolio.properties.arguments.properties.limit.anyOf.some((variant) => variant.type === 'integer'));
             return {
               choices: [
                 {

@@ -1,17 +1,27 @@
-# Disposable sample-only reference. SQLite storage is not durable on this free service.
-# Local hosting is the recommended zero-cost path; no deployment is performed automatically.
+# Free web hosting; durable storage and Google identity stay in existing Supabase.
+# Set secret values in Render. Never replace the existing encryption key.
 services:
   - type: web
-    name: folio-demo
+    name: folio
     runtime: python
+    branch: feature/kirpal
     plan: free
+    autoDeployTrigger: checksPass
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT --workers 1
+    startCommand: APP_BASE_URL=${RENDER_EXTERNAL_URL} uvicorn app:app --host 0.0.0.0 --port $PORT --workers 1
     healthCheckPath: /health
     envVars:
       - key: APP_ENV
         value: production
-      - key: APP_BASE_URL
+      - key: SUPABASE_DATABASE_URL
+        sync: false
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: AUTH_PROVIDER
+        value: supabase_google
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
         sync: false
       - key: LLM_PROVIDER
         value: openrouter
@@ -21,3 +31,5 @@ services:
         sync: false
       - key: ALLOW_PAID_MODELS
         value: 'false'
+      - key: SYNC_INTERVAL_SECONDS
+        value: '0'

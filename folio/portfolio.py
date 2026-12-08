@@ -103,6 +103,7 @@ def overview(snapshots: list[dict]) -> dict:
     weights = sorted((v / current * 100 for v in instruments.values()), reverse=True) if current else []
     return {
         "holdings": holdings,
+        "percentage_unit": "percent (0-100), not a fraction; includes all weights and returns",
         "sources": [{k: v for k, v in s.items() if k != "holdings"} for s in snapshots],
         "invested": round(invested, 2),
         "value": round(current, 2),

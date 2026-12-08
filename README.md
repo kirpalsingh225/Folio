@@ -78,7 +78,7 @@ flowchart TD
 - **Research with provenance:** the page reader retains extracted documents within a turn and supports focused passages, literal search, and sequential continuation. Citation IDs resolve only to registered sources.
 - **Explicit inference boundaries:** Standard uses the configured server provider. On-device runs generation and summarization in a browser worker, with no automatic cloud fallback.
 
-Folio exposes **12 tools** across portfolio analysis, research, conversation retrieval, watchlists, alerts, and broker refresh. See the [tool definitions](folio/tools.py) and [agent implementation](folio/agent.py).
+Folio exposes **13 tools** across portfolio analysis, research, conversation retrieval, watchlists, alerts, broker refresh, and saved-result retrieval. Growing collections return size-aware pages and opaque continuation cursors; the assistant can retrieve more without repeating an operation. See [context and pagination](docs/AGENT_CONTEXT.md), the [tool definitions](folio/tools.py), and [agent implementation](folio/agent.py).
 
 ## Quick start
 
@@ -144,7 +144,7 @@ python -m ruff check folio tests scripts app.py
 python -m ruff format --check folio tests scripts app.py
 ```
 
-The current local suite passes **172 Python tests** with **2 optional PostgreSQL checks skipped**, plus **31 JavaScript tests**. Checks cover portfolio calculations, account isolation, confirmations, conversation memory, research, streaming, Telegram behavior, and browser inference transport/resource cleanup. CI runs on Windows and Linux.
+The current local suite passes **193 Python tests** with **2 optional PostgreSQL checks skipped**, plus **31 JavaScript tests**. Checks cover portfolio calculations, account isolation, confirmations, conversation memory, research, streaming, Telegram behavior, and browser inference transport/resource cleanup. CI runs on Windows and Linux.
 
 Tests use isolated data and simulated model responses. They verify application behavior, not real-model accuracy or live broker access. The [demo guide](docs/DEMO.md) explains live acceptance checks; optional evaluation scripts record real-model results separately.
 

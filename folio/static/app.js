@@ -796,6 +796,7 @@ $('new-chat').addEventListener('click', () => {
   guard(renderConversations);
 });
 const toolLabels = {
+  read_tool_result: 'Reading more details',
   get_portfolio: 'Reading your portfolio',
   analyze_concentration: 'Calculating concentration',
   simulate_price_change: 'Exploring the scenario',

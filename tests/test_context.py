@@ -191,7 +191,8 @@ async def test_agent_bounds_oversized_tools_and_keeps_call_result_pairs(settings
     ]
     assert events[-1]["status"] == "completed"
     result = model.requests[1][-1]
-    assert result["role"] == "tool" and "exceeds the context budget" in result["content"]
+    assert result["role"] == "tool" and json.loads(result["content"])["details_deferred"]
+    assert json.loads(result["content"])["result_ref"]
     assert result["tool_call_id"] == model.requests[1][-2]["tool_calls"][0]["id"]
 
 

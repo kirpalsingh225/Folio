@@ -162,3 +162,39 @@ async def test_tool_schema_prevents_user_id_injection(settings):
 
     with pytest.raises(ValidationError):
         await Tools(Store(settings.database_path), settings, "alice", "a").call("list_alerts", {"user_id": "bob"})
+
+
+async def test_sub_one_percent_weights_keep_explicit_units(settings):
+    store = Store(settings.database_path)
+    store.save_snapshot(
+        "alice",
+        "csv:units",
+        "Units",
+        [
+            {
+                "symbol": "SMALL",
+                "exchange": "NSE",
+                "quantity": 10,
+                "last_price": 105,
+                "average_price": 100,
+                "sector": "IT",
+            },
+            {
+                "symbol": "LARGE",
+                "exchange": "NSE",
+                "quantity": 1,
+                "last_price": 190350,
+                "average_price": 190350,
+                "sector": "Finance",
+            },
+        ],
+    )
+    tools = Tools(store, settings, "alice", "alice@example.com")
+    scenario = await tools.call("simulate_price_change", {"symbol": "SMALL", "change_percent": -10})
+    assert scenario["holding_weight_before"] == 0.55
+    assert scenario["holding_weight_after"] == 0.49
+    assert scenario["portfolio_value_after"] == 191295
+    assert scenario["percentage_unit"].startswith("percent (0-100)")
+    portfolio = await tools.call("get_portfolio", {"symbol": "SMALL"})
+    concentration = await tools.call("analyze_concentration", {})
+    assert portfolio["percentage_unit"] == concentration["percentage_unit"] == scenario["percentage_unit"]

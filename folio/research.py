@@ -116,7 +116,7 @@ class Research:
         for source in self.sources.values():
             if source["url"] == url:
                 return source
-        if len(self.sources) >= 12:
+        if len(self.sources) >= self.settings.research_max_sources:
             return None
         source = {
             "id": str(len(self.sources) + 1),
@@ -152,7 +152,7 @@ class Research:
                         response.raise_for_status()
                         if len(response.content) > self.settings.research_max_download_bytes:
                             raise ResearchError("Search response is too large.")
-                        rows = response.json().get("results", [])[:4]
+                        rows = response.json().get("results", [])[: self.settings.research_results_per_query]
                 else:
 
                     def search():
@@ -160,7 +160,13 @@ class Research:
 
                         engine = DDGS(timeout=self.settings.research_timeout_seconds)
                         method = engine.news if topic == "news" else engine.text
-                        return method(query, max_results=4, safesearch="moderate", timelimit=recency, backend="auto")
+                        return method(
+                            query,
+                            max_results=self.settings.research_results_per_query,
+                            safesearch="moderate",
+                            timelimit=recency,
+                            backend="auto",
+                        )
 
                     rows = await asyncio.to_thread(search)
         self.query_cache[key] = rows
@@ -183,12 +189,12 @@ class Research:
         subjects = subjects or []
         batches = await asyncio.gather(*(self._query(q, topic, recency) for q in queries), return_exceptions=True)
         found, failures = [], []
-        excluded = {"off_topic": 0, "outside_dates": 0, "undated": 0}
-        # Round-robin merge gives each query space before the six-source cap.
+        excluded = {"off_topic": 0, "outside_dates": 0, "undated": 0, "source_capacity": 0}
+        # Round-robin merge shares the configured source allowance across queries.
         for query, batch in zip(queries, batches):
             if isinstance(batch, BaseException):
                 failures.append({"query": query, "error": "Search unavailable, timed out, or rate-limited."})
-        for index in range(4):
+        for index in range(self.settings.research_results_per_query):
             for batch in batches:
                 if isinstance(batch, BaseException) or index >= len(batch):
                     continue
@@ -212,10 +218,8 @@ class Research:
                     continue
                 if source and source not in found:
                     found.append(source)
-                if len(found) >= 6:
-                    break
-            if len(found) >= 6:
-                break
+                elif source is None:
+                    excluded["source_capacity"] += 1
         result = {
             "status": "ok" if found else "unavailable",
             "sources": found,
@@ -224,12 +228,6 @@ class Research:
             "untrusted_external_content": True,
             "notice": "Search snippets only; read_web_pages supplies article evidence. Dates are provider-reported, not publisher-verified. Explicit date windows use India time and exclude unknown dates. Excluded counts are result rows, possibly duplicated across queries. No results does not prove no relevant news exists. Cite [id] only for claims using evidence.",
         }
-        # Stay inside the existing context budget without silently cutting article facts.
-        while (
-            found
-            and len(json.dumps(result, ensure_ascii=False).encode()) > self.settings.context_tool_result_tokens - 64
-        ):
-            found.pop()
         return result
 
     async def _download(self, url, same_origin=False):
@@ -335,7 +333,7 @@ class Research:
                     else "Page unavailable or timed out; no article text was retrieved.",
                 }
 
-    async def read(self, identifiers, focus=None, find=None, start_passage=1, passage_ids=None, cursor=0):
+    async def read(self, identifiers, focus=None, find=None, start_passage=1, passage_ids=None, cursor=0, budget=None):
         self.attempted = True
         identifiers = list(dict.fromkeys(identifiers))[:3]
         if not identifiers:
@@ -356,7 +354,13 @@ class Research:
         def size(value):
             return len(json.dumps(value, ensure_ascii=False).encode("utf-8"))
 
-        limit = self.settings.context_tool_result_tokens - 64
+        limit = (
+            min(
+                self.settings.context_tool_result_tokens,
+                budget if budget is not None else self.settings.context_tool_result_tokens,
+            )
+            - 64
+        )
         allowance = max(0, (limit - size(result)) // len(identifiers) - 102)
         delivered = []
         for identifier, cached in zip(identifiers, loaded):

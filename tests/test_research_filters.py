@@ -24,7 +24,7 @@ async def test_company_and_date_filters_exclude_stale_unrelated_and_unknown_news
     monkeypatch.setattr(research, "_query", query)
     result = await research.search(["Infosys news"], "news", "d", ["Infosys", "INFY"], "2026-12-04", "2026-12-04")
     assert [s["url"] for s in result["sources"]] == ["https://example.com/good"]
-    assert result["excluded_results"] == {"off_topic": 1, "outside_dates": 1, "undated": 1}
+    assert result["excluded_results"] == {"off_topic": 1, "outside_dates": 1, "undated": 1, "source_capacity": 0}
     assert len(research.public_sources()) == 1
     assert result["sources"][0]["id"] == "1"
 
