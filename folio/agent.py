@@ -99,7 +99,7 @@ class Model:
                 truncated = True
             if delta.get("tool_calls"):
                 invalid_tools = True
-            answer += delta.get("content", "")
+            answer += delta.get("content") or ""
         if truncated:
             raise ModelError("Conversation summary was cut off. Your original history is saved; please retry.")
         if invalid_tools:
@@ -134,7 +134,7 @@ class Model:
                 async for delta in self._stream_request(messages, include_tools, max_tokens):
                     if delta.get("_status"):
                         obs.event("agent", "model.waiting", message=delta["_status"])
-                    content += delta.get("content", "")
+                    content += delta.get("content") or ""
                     usage = delta.get("_usage", usage)
                     finish = delta.get("_finish_reason", finish)
                     yield delta

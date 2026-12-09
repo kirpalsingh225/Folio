@@ -195,7 +195,8 @@ async def test_model_events_keep_chat_and_summary_phase(settings, monkeypatch, c
 
     def handler(request):
         return httpx.Response(
-            200, text='data: {"choices":[{"delta":{"content":"Short response"}}]}\n\ndata: [DONE]\n\n'
+            200,
+            text='data: {"choices": [{"delta": {"role": "assistant", "content": null}}]}\n\ndata: {"choices": [{"delta": {"content": "Short response"}}]}\n\ndata: [DONE]\n\n',
         )
 
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(handler), **kw))
