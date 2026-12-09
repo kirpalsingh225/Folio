@@ -15,7 +15,7 @@ image = (
 
 @app.function(
     image=image,
-    secrets=[modal.Secret.from_name("folio-web")],
+    secrets=[modal.Secret.from_name("folio-web"), modal.Secret.from_name("folio-grafana")],
     cpu=(1.0, 1.0),
     memory=(1024, 1024),
     min_containers=0,

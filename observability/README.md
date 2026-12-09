@@ -59,4 +59,4 @@ This is observability, not durable background execution: it does not remove host
 
 ## Deploy
 
-Copy only the Grafana connection fields into each hosting provider's secret store. Keep content capture off initially. Redeploy/restart after changing settings. Do not put write tokens into dashboards, frontend code, GitHub, or public environment variables. Dashboard import is performed through your authenticated Grafana UI; the application ingestion token has no dashboard-management permission.
+Copy only the Grafana connection fields into each hosting provider's secret store. On Modal, create a separate `folio-grafana` secret for these settings; `modal_app.py` mounts it alongside the existing `folio-web` secret. Keep content capture off initially. Redeploy/restart after changing settings. Do not put write tokens into dashboards, frontend code, GitHub, or public environment variables. Dashboard import is performed through your authenticated Grafana UI; the application ingestion token has no dashboard-management permission.
