@@ -837,6 +837,9 @@ async function sendMessage(text) {
   let content = '',
     buffer = '',
     finished = false;
+  let requestId = null,
+    runId = null,
+    transportStage = state.chatMode === 'device' ? 'device' : 'connect';
   const toolActivity = [];
   const trace = el('div', 'tool-trace');
   trace.setAttribute('aria-label', 'Tool activity');
@@ -879,6 +882,7 @@ async function sendMessage(text) {
     }
     if (e.type === 'context_status') $('chat-status').textContent = e.message;
     if (e.type === 'start') {
+      runId = e.run_id || null;
       state.conversation = e.conversation_id;
       guard(renderConversations);
     }
@@ -942,10 +946,12 @@ async function sendMessage(text) {
         body: JSON.stringify({ message: text, conversation_id: state.conversation }),
         signal: state.controller.signal,
       });
+      requestId = response.headers.get('X-Request-ID');
       if (!response.ok) {
         const d = await response.json();
         throw new Error(typeof d.detail === 'string' ? d.detail : 'Unable to send the message.');
       }
+      transportStage = 'stream';
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       while (true) {
@@ -966,6 +972,22 @@ async function sendMessage(text) {
         'The connection ended before the response completed. You can retry your question.',
       );
   } catch (error) {
+    if (error.name !== 'AbortError') {
+      fetch('/api/telemetry/client', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Folio': '1' },
+        keepalive: true,
+        body: JSON.stringify({
+          event: transportStage === 'connect' ? 'chat.connection_failed' : 'chat.stream_incomplete',
+          error_type: ['TypeError', 'NetworkError', 'Error'].includes(error.name)
+            ? error.name
+            : 'Other',
+          stage: transportStage,
+          request_id: requestId,
+          run_id: runId,
+        }),
+      }).catch(() => {});
+    }
     addMessage(
       'error',
       error.name === 'AbortError'

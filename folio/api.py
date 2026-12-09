@@ -16,12 +16,22 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Stre
 from fastapi.staticfiles import StaticFiles
 
 from folio.agent import Agent, ModelError
+from folio.observability import Observability, RequestLoggingMiddleware
+from folio import observability as obs
 from folio.auth import GoogleAuth
 from folio.database import INTEGRITY_ERRORS
 from folio.device_chat import MODELS, MODEL_IDS, BrowserModel, drive_browser_agent, receive_packet
 from folio.integrations import IntegrationError, openalgo_holdings, openalgo_url
 from folio.telegram import Telegram, TelegramError
-from folio.models import AlertInput, ChatRequest, Credentials, ImportRequest, MessageFeedback, OpenAlgoConnection
+from folio.models import (
+    ClientTelemetry,
+    AlertInput,
+    ChatRequest,
+    Credentials,
+    ImportRequest,
+    MessageFeedback,
+    OpenAlgoConnection,
+)
 from folio.portfolio import overview, parse_csv, sample_holdings
 from folio.settings import Settings, get_settings
 from folio.store import Store, now, token_hash, uid
@@ -47,7 +57,8 @@ def create_app(settings: Settings | None = None, model=None) -> FastAPI:
         settings.encryption_key.get_secret_value(),
         settings.database_schema,
     )
-    agent = Agent(store, settings, model)
+    telemetry = Observability(settings)
+    agent = Agent(store, settings, model, observability=telemetry)
     google_auth = GoogleAuth(store, settings)
     telegram = Telegram(store, settings)
     if not store.postgres:
@@ -140,7 +151,9 @@ def create_app(settings: Settings | None = None, model=None) -> FastAPI:
                                         "Folio price alerts\n" + "\n".join(result["triggered_alerts"]),
                                         account["id"],
                                     )
-                            except Exception:
+                            except Exception as exc:
+                                with obs.bind(telemetry):
+                                    obs.exception("app", "broker.refresh_failed", exc, name=provider)
                                 store.execute(
                                     "INSERT INTO runs VALUES(?,?,?,?,?,?)",
                                     (
@@ -152,9 +165,10 @@ def create_app(settings: Settings | None = None, model=None) -> FastAPI:
                                         now(),
                                     ),
                                 )
-            except Exception:
+            except Exception as exc:
                 # One failed delivery must not kill the worker.
-                pass
+                with obs.bind(telemetry):
+                    obs.exception("app", "background.failed", exc)
             await asyncio.sleep(2)
 
     @asynccontextmanager
@@ -167,6 +181,7 @@ def create_app(settings: Settings | None = None, model=None) -> FastAPI:
         tasks = []
         if settings.background_jobs_enabled:
             tasks = [asyncio.create_task(worker()), asyncio.create_task(telegram.poll_loop())]
+        await telemetry.start()
         try:
             yield
         finally:
@@ -174,10 +189,12 @@ def create_app(settings: Settings | None = None, model=None) -> FastAPI:
                 task.cancel()
             if tasks:
                 await asyncio.gather(*tasks, return_exceptions=True)
+            await telemetry.stop()
             store.close()
 
     app = FastAPI(title="Folio", version="1.0.0", lifespan=lifespan)
     app.state.store, app.state.agent, app.state.settings = store, agent, settings
+    app.state.telemetry = telemetry
     app.state.tick = tick
     app.state.telegram = telegram
     device_sessions = set()
@@ -453,6 +470,22 @@ def create_app(settings: Settings | None = None, model=None) -> FastAPI:
             stream(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no", "Cache-Control": "no-cache"}
         )
 
+    @app.post("/api/telemetry/client")
+    def client_telemetry(body: ClientTelemetry, account=Depends(user)):
+        rate("client-telemetry:" + account["id"], 20, 60)
+        if body.run_id and not store.one("SELECT id FROM runs WHERE id=? AND user_id=?", (body.run_id, account["id"])):
+            raise HTTPException(404, "Run not found")
+        telemetry.emit(
+            "app",
+            body.event,
+            "warning",
+            error_type=body.error_type,
+            phase=body.stage,
+            request_id=body.request_id,
+            run_id=body.run_id,
+        )
+        return {"status": "recorded"}
+
     @app.get("/api/activity")
     def activity(account=Depends(user)):
         rows = store.all(
@@ -506,7 +539,7 @@ def create_app(settings: Settings | None = None, model=None) -> FastAPI:
                 }
             )
             browser_model = BrowserModel(local_settings, socket, model_id)
-            local_agent = Agent(store, local_settings, browser_model)
+            local_agent = Agent(store, local_settings, browser_model, observability=telemetry)
             local_agent.locks = agent.locks
             await drive_browser_agent(socket, local_agent, account, conversation, body.message, browser_model)
         except (ValueError, TimeoutError, ModelError):
@@ -813,4 +846,5 @@ def create_app(settings: Settings | None = None, model=None) -> FastAPI:
         return FileResponse(STATIC / "index.html")
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    app.add_middleware(RequestLoggingMiddleware, observer=telemetry)
     return app

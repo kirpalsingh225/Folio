@@ -10,6 +10,7 @@ import httpx
 from pydantic import ValidationError
 
 from folio.model_limits import ModelPacer
+from folio import observability as obs
 from folio.memory import ContextError, ContextMemory, SummaryResult, estimate_tokens
 from folio.summary_prompt import summary_messages
 from folio.research import finalize_citations
@@ -20,6 +21,12 @@ SYSTEM = """You are Folio, a thoughtful portfolio assistant. Have a natural, use
 Answer greetings and general questions directly. Use tools when you need personal data, research,
 calculations, or an action. You can call multiple tools and follow up on their results. Do not classify
 messages into intents. Ask a concise clarification only when needed. Remember the conversation.
+Before starting tool work, briefly acknowledge the request and explain the immediate action and its
+purpose in natural, user-facing language. Choose your own wording for this conversation; do not use
+stock acknowledgements, fixed phrases, or a response template. Describe what you are about to check,
+not findings or successful actions you have not verified. Separate the update from later findings with
+a paragraph break. For follow-up tools, give another brief update when the approach changes or new
+information helps the user understand progress; avoid repeating the same acknowledgement for each lookup.
 Before calling search_web, resolve the intended company/topic using the conversation. If a typo or
 ambiguous term could refer to different topics, ask one short clarification first; do not search
 unrelated interpretations speculatively. Choose the wording naturally, without a fixed answer template.
@@ -107,6 +114,58 @@ class Model:
             raise ModelError("The prepared model request exceeds its context window. No model request was sent.")
 
     async def _stream(self, messages, include_tools, max_tokens):
+        started = time.monotonic()
+        call_id = uid()
+        content, usage, finish = "", {}, None
+        with obs.bind(call_id=call_id, phase="chat" if include_tools else "summary"):
+            obs.event(
+                "agent",
+                "model.started",
+                phase="chat" if include_tools else "summary",
+                provider=self.settings.llm_provider,
+                model=self.settings.ollama_model
+                if self.settings.llm_provider == "ollama"
+                else self.settings.openrouter_model,
+                estimated_input=estimate_tokens(
+                    {"messages": messages, "tools": tool_definitions() if include_tools else []}
+                ),
+            )
+            try:
+                async for delta in self._stream_request(messages, include_tools, max_tokens):
+                    if delta.get("_status"):
+                        obs.event("agent", "model.waiting", message=delta["_status"])
+                    content += delta.get("content", "")
+                    usage = delta.get("_usage", usage)
+                    finish = delta.get("_finish_reason", finish)
+                    yield delta
+            except (asyncio.CancelledError, GeneratorExit):
+                obs.event("agent", "model.cancelled", "warning", duration_ms=round((time.monotonic() - started) * 1000))
+                raise
+            except Exception as exc:
+                obs.exception("agent", "model.failed", exc, duration_ms=round((time.monotonic() - started) * 1000))
+                raise
+            else:
+                obs.event(
+                    "agent",
+                    "model.finished",
+                    duration_ms=round((time.monotonic() - started) * 1000),
+                    output_chars=len(content),
+                    finish_reason=finish,
+                    **{
+                        k: v
+                        for k, v in usage.items()
+                        if k in {"prompt_tokens", "completion_tokens", "total_tokens"} and isinstance(v, (int, float))
+                    },
+                )
+                obs.event(
+                    "agent",
+                    "model.output",
+                    phase="chat" if include_tools else "summary",
+                    message_chars=len(content),
+                    content=content,
+                )
+
+    async def _stream_request(self, messages, include_tools, max_tokens):
         s = self.settings
         if not s.model_ready:
             raise ModelError(
@@ -179,7 +238,8 @@ class Model:
 
 
 class Agent:
-    def __init__(self, store, settings, model=None):
+    def __init__(self, store, settings, model=None, observability=None):
+        self.observability = observability
         self.store, self.settings = store, settings
         self.model = model or Model(settings, store)
         self.locks: dict[str, asyncio.Lock] = {}
@@ -191,14 +251,69 @@ class Agent:
             yield {"type": "error", "message": "A reply is already running in this conversation. Please wait."}
             return
         async with lock:
-            async for event in self._run(user, email, conversation, text):
-                yield event
+            with obs.bind(self.observability, run_id=uid()):
+                started = time.monotonic()
+                status = "interrupted"
+                fragments = []
+                message_number = 0
+
+                def flush_message():
+                    nonlocal message_number
+                    if fragments:
+                        message_number += 1
+                        content = "".join(fragments)
+                        obs.event(
+                            "agent",
+                            "assistant.message",
+                            step=message_number,
+                            message_chars=len(content),
+                            content=content,
+                        )
+                        fragments.clear()
+
+                obs.event("agent", "run.started", message_chars=len(text))
+                obs.event("agent", "user.message", message_chars=len(text), content=text)
+                try:
+                    async for event in self._run(user, email, conversation, text):
+                        kind = event["type"]
+                        if kind == "delta":
+                            fragments.append(event["text"])
+                        if kind in {"tool_start", "done", "error"}:
+                            flush_message()
+                        if kind in {"tool_start", "tool_end"}:
+                            obs.event(
+                                "agent",
+                                "tool.started" if kind == "tool_start" else "tool.finished",
+                                "warning" if event.get("status") == "error" else "info",
+                                **{k: v for k, v in event.items() if k in {"name", "status", "duration_ms"}},
+                            )
+                        elif kind == "context_status":
+                            obs.event("agent", "context.status", message=event["message"])
+                        elif kind == "sources":
+                            obs.event("agent", "research.sources", source_count=len(event["sources"]))
+                        elif kind == "error":
+                            obs.event("agent", "run.error", "error", message=event["message"])
+                        elif kind == "done":
+                            status = event["status"]
+                        yield event
+                except (asyncio.CancelledError, GeneratorExit):
+                    status = "cancelled"
+                    raise
+                finally:
+                    flush_message()
+                    obs.event(
+                        "agent",
+                        "run.finished",
+                        "info" if status == "completed" else "warning",
+                        status=status,
+                        duration_ms=round((time.monotonic() - started) * 1000),
+                    )
 
     async def _run(self, user, email, conversation, text):
         if not self.store.one("SELECT id FROM conversations WHERE id=? AND user_id=?", (conversation, user)):
             yield {"type": "error", "message": "Conversation not found."}
             return
-        run_id = uid()
+        run_id = obs.context().get("run_id") or uid()
         events = []
         answer = ""
         message_id = None
@@ -279,12 +394,30 @@ class Agent:
                         arguments = json.loads(call["function"]["arguments"] or "{}")
                         if not isinstance(arguments, dict):
                             raise ValueError("Tool arguments must be an object")
+                        obs.event(
+                            "agent",
+                            "tool.arguments",
+                            call_id=call["id"],
+                            name=name,
+                            argument_fields=list(arguments),
+                            arguments=arguments,
+                        )
                         result = await tools.call(name, arguments)
+                        obs.event(
+                            "agent",
+                            "tool.result",
+                            call_id=call["id"],
+                            name=name,
+                            result_fields=list(result),
+                            result_bytes=len(json.dumps(result, ensure_ascii=False).encode()),
+                            result=result,
+                        )
                     except (ValueError, ValidationError):
                         result = {
                             "error": "Invalid tool arguments. Check the tool schema, clarify missing details, and correct the call."
                         }
-                    except Exception:
+                    except Exception as exc:
+                        obs.exception("agent", "tool.exception", exc, name=name)
                         result = {
                             "error": "This tool is unavailable. No successful change is confirmed. Explain the limitation or use another tool."
                         }
@@ -325,7 +458,8 @@ class Agent:
         except asyncio.CancelledError:
             status = "cancelled"
             raise
-        except Exception:
+        except Exception as exc:
+            obs.exception("agent", "run.exception", exc)
             yield {"type": "error", "message": "The assistant could not complete this turn. Please try again."}
         finally:
             sources = tools.research.public_sources()

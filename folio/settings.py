@@ -5,7 +5,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
     app_env: str = "development"
     app_base_url: str = "http://127.0.0.1:8000"
     database_path: str = ".data/portfolio.db"
@@ -15,6 +15,15 @@ class Settings(BaseSettings):
     auth_provider: str = Field(default="local", pattern="^(local|supabase_google)$")
     supabase_url: str = ""
     supabase_publishable_key: SecretStr = SecretStr("")
+    observability_enabled: bool = True
+    observability_deployment: str = Field(default="local", pattern=r"^[a-zA-Z0-9_-]{1,40}$")
+    observability_capture_content: bool = False
+    observability_queue_size: int = Field(default=1000, ge=10, le=10000)
+    observability_batch_size: int = Field(default=100, ge=1, le=500)
+    observability_flush_seconds: float = Field(default=1, ge=0.05, le=10)
+    grafana_loki_url: str = ""
+    grafana_loki_username: str = ""
+    grafana_loki_token: SecretStr = SecretStr("")
     llm_provider: str = "openrouter"
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen3:8b"
@@ -42,6 +51,28 @@ class Settings(BaseSettings):
             raise ValueError("Summary must be smaller than its trigger threshold")
         if self.tool_page_size > self.tool_page_max_size:
             raise ValueError("Default tool page size cannot exceed its maximum")
+        configured = [
+            bool(self.grafana_loki_url),
+            bool(self.grafana_loki_username),
+            bool(self.grafana_loki_token.get_secret_value()),
+        ]
+        if any(configured) and not all(configured):
+            raise ValueError("Configure all three GRAFANA_LOKI settings, or leave all empty")
+        if self.grafana_loki_url:
+            from urllib.parse import urlsplit
+
+            target = urlsplit(self.grafana_loki_url)
+            if (
+                target.scheme != "https"
+                or not (target.hostname or "").endswith(".grafana.net")
+                or target.port not in (None, 443)
+                or target.username
+                or target.password
+                or target.query
+                or target.fragment
+                or target.path != "/loki/api/v1/push"
+            ):
+                raise ValueError("GRAFANA_LOKI_URL must be your Grafana Cloud HTTPS Loki push URL")
         return self
 
     allow_paid_models: bool = False

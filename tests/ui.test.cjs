@@ -47,6 +47,8 @@ before(async () => {
       stdio: 'pipe',
     },
   );
+  // Drain structured stdout logs so the isolated server cannot block on a full pipe.
+  server.stdout.resume();
   let serverLog = '';
   server.stderr.on('data', (chunk) => {
     serverLog += chunk.toString();
@@ -787,7 +789,11 @@ test('browser protocol and WebSocket complete a real portfolio tool cycle and sa
               (entry) => entry.properties.name.const === 'get_portfolio',
             );
             assert.equal(portfolio.properties.arguments.additionalProperties, false);
-            assert.ok(portfolio.properties.arguments.properties.limit.anyOf.some((variant) => variant.type === 'integer'));
+            assert.ok(
+              portfolio.properties.arguments.properties.limit.anyOf.some(
+                (variant) => variant.type === 'integer',
+              ),
+            );
             return {
               choices: [
                 {
@@ -998,4 +1004,54 @@ test('Telegram opens its bot with a secure Start link, confirms the specific pai
     cancelled.some((url) => url.endsWith('attempt-3')),
     true,
   );
+});
+
+test('a broken chat stream reports correlation metadata without sending private content', async () => {
+  const { w, $ } = await ui();
+  $('auth-toggle').click();
+  $('email').value = `telemetry-${randomBytes(5).toString('hex')}@example.com`;
+  $('password').value = 'test-password-123';
+  $('auth-form').dispatchEvent(new w.Event('submit', { cancelable: true }));
+  await until(() => !$('app-shell').hidden);
+  w.location.hash = 'chat';
+  await until(() => !$('page-chat').hidden);
+  const originalFetch = w.fetch;
+  const reports = [];
+  const requestId = 'a'.repeat(32);
+  const runId = 'b'.repeat(32);
+  w.fetch = async (url, opts = {}) => {
+    if (url === '/api/chat') {
+      let pulls = 0;
+      return new Response(
+        new ReadableStream({
+          pull(controller) {
+            if (pulls++ === 0) {
+              controller.enqueue(
+                new TextEncoder().encode(
+                  'data: ' +
+                    JSON.stringify({ type: 'start', run_id: runId, conversation_id: 'fixture' }) +
+                    '\n\n',
+                ),
+              );
+            } else controller.error(new TypeError('private diagnostic value'));
+          },
+        }),
+        { headers: { 'Content-Type': 'text/event-stream', 'X-Request-ID': requestId } },
+      );
+    }
+    if (url === '/api/telemetry/client') {
+      reports.push(JSON.parse(opts.body));
+      return new Response(JSON.stringify({ status: 'recorded' }));
+    }
+    return originalFetch(url, opts);
+  };
+  $('chat-input').value = 'private prompt must not enter a diagnostic report';
+  $('chat-form').dispatchEvent(new w.Event('submit', { cancelable: true }));
+  await until(() => reports.length === 1 && $('stop-button').hidden);
+  assert.equal(reports[0].event, 'chat.stream_incomplete');
+  assert.equal(reports[0].request_id, requestId);
+  assert.equal(reports[0].run_id, runId);
+  assert.equal(reports[0].stage, 'stream');
+  assert.equal(JSON.stringify(reports).includes('private'), false);
+  w.fetch = originalFetch;
 });

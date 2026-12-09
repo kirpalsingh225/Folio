@@ -10,6 +10,7 @@ import copy
 import json
 from dataclasses import dataclass
 
+from folio import observability as obs
 from folio.store import now
 from folio.summary_prompt import summary_messages
 from folio.tools import tool_definitions
@@ -111,6 +112,13 @@ class ContextMemory:
         return compact
 
     def record(self, phase, messages, output="", usage=None):
+        obs.event(
+            "agent",
+            "context.usage",
+            phase=phase,
+            estimated_input=estimate_tokens(messages),
+            estimated_output=estimate_tokens(output),
+        )
         self.store.execute(
             "INSERT INTO context_metrics(run_id,phase,estimated_input,estimated_output,provider_usage,created) "
             "VALUES(?,?,?,?,?,?)",

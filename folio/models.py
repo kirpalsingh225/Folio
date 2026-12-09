@@ -58,3 +58,11 @@ class LinkCode(StrictModel):
 class OpenAlgoConnection(StrictModel):
     base_url: str = Field(min_length=8, max_length=1000)
     api_key: str = Field(min_length=8, max_length=512, repr=False)
+
+
+class ClientTelemetry(StrictModel):
+    event: Literal["chat.connection_failed", "chat.stream_incomplete"]
+    error_type: Literal["TypeError", "NetworkError", "Error", "Other"] = "Other"
+    stage: Literal["connect", "stream", "device"]
+    request_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    run_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
